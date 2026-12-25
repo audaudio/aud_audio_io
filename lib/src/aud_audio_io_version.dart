@@ -9,4 +9,4 @@
 // coverage:ignore-file
 
 /// The version of the `aud_audio_io` package.
-const String audAudioIoVersion = '1.0.1';
+const String audAudioIoVersion = '1.1.0';
