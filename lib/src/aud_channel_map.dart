@@ -79,6 +79,10 @@ class AudChannelMap {
   /// The most routes of a map, the `AUD_IO_MAX_ROUTES` of the C API.
   static const maxRoutes = 64;
 
+  /// The channels of a device a map can reach, the `AUD_IO_MAX_CHANNELS` of
+  /// the C API.
+  static const maxDeviceChannels = 32;
+
   /// The routes.
   final List<AudChannelRoute> routes;
 
@@ -92,6 +96,32 @@ class AudChannelMap {
           ..._busOn(bus, channels, first),
         ]),
       );
+
+  /// Throws an [ArgumentError] unless buses of [busChannels] can have this
+  /// map: every route names a channel its bus has and one below
+  /// [maxDeviceChannels], none is there twice, there are at most
+  /// [maxRoutes], and with [input] each input channel records one device
+  /// channel.
+  void check(List<int> busChannels, {bool input = false}) {
+    Never refuse(String why) => throw ArgumentError.value(this, 'map', why);
+    if (routes.length > maxRoutes) refuse('has more than $maxRoutes routes');
+    final seen = <AudChannelRoute>{};
+    final recorded = <(int, int)>{};
+    for (final route in routes) {
+      final AudChannelRoute(:bus, :busChannel, :deviceChannel) = route;
+      if (bus < 0 || bus >= busChannels.length) refuse('there is no bus $bus');
+      if (busChannel < 0 || busChannel >= busChannels[bus]) {
+        refuse('bus $bus has no channel $busChannel');
+      }
+      if (deviceChannel < 0 || deviceChannel >= maxDeviceChannels) {
+        refuse('a device has no channel $deviceChannel');
+      }
+      if (!seen.add(route)) refuse('the route $route is there twice');
+      if (input && !recorded.add((bus, busChannel))) {
+        refuse('the input $bus.$busChannel records two channels');
+      }
+    }
+  }
 
   /// The routes to channels a device of [deviceChannels] channels does not
   /// have; they are silent on it.

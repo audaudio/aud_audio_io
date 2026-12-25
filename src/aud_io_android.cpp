@@ -337,6 +337,14 @@ class Duplex : public oboe::FullDuplexStream {
   std::atomic<AndroidDevice*> device_;
 };
 
+// The channels a stream asks Oboe for.
+uint32_t askedOf(const DeviceRequest& request, bool output) {
+  return output ? reachedChannels(request.outputChannels, request.outputReach,
+                                  !request.outputId.empty(), true)
+                : reachedChannels(request.inputChannels, request.inputReach,
+                                  !request.inputId.empty(), false);
+}
+
 class AndroidDevice : public Device {
  public:
   AndroidDevice(AudIoStream* stream, const DeviceRequest& request)
@@ -370,9 +378,7 @@ class AndroidDevice : public Device {
     if (output) {
       const int32_t result =
           openStream(oboe::Direction::Output, request_.outputId,
-                     reachedChannels(request_.outputChannels,
-                                     request_.outputReach,
-                                     !request_.outputId.empty(), true),
+                     askedOf(request_, true),
                      request_.sampleRate, &output_);
       if (result != AUD_OK) return result;
     }
@@ -382,9 +388,7 @@ class AndroidDevice : public Device {
           output_ != nullptr ? output_->getSampleRate() : request_.sampleRate;
       const int32_t result =
           openStream(oboe::Direction::Input, request_.inputId,
-                     reachedChannels(request_.inputChannels,
-                                     request_.inputReach,
-                                     !request_.inputId.empty(), false),
+                     askedOf(request_, false),
                      rate, &input_);
       if (result != AUD_OK) return result;
     }
@@ -737,7 +741,9 @@ class AndroidBackend : public Backend {
   int32_t requestPermission() override { return AUD_ERROR_UNSUPPORTED; }
 
   // Android does not tell the native side what channels a device has.
-  bool opensByReach() const override { return true; }
+  uint32_t channelsFor(const DeviceRequest& request, bool output) override {
+    return askedOf(request, output);
+  }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
                                AudIoStream* stream, int32_t* result,

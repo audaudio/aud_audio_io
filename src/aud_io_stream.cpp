@@ -1004,16 +1004,16 @@ void takeMaps(AudIoStream* stream, const AudIoStreamConfig* config) {
     stream->outputMap.publish(config->output_routes,
                               config->num_output_routes);
     request.outputChannels = AUD_IO_MAX_CHANNELS;
-    request.outputReach = ChannelMap::reachOf(config->output_routes,
-                                              config->num_output_routes);
+    request.outputReach = ChannelMap::reachOf(
+        config->output_routes, config->num_output_routes, false);
   }
   if (config->num_input_buses > 0) {
     stream->inputMap.setBuses(config->input_bus_channels,
                               config->num_input_buses);
     stream->inputMap.publish(config->input_routes, config->num_input_routes);
     request.inputChannels = AUD_IO_MAX_CHANNELS;
-    request.inputReach =
-        ChannelMap::reachOf(config->input_routes, config->num_input_routes);
+    request.inputReach = ChannelMap::reachOf(
+        config->input_routes, config->num_input_routes, true);
   }
 }
 
@@ -1406,19 +1406,19 @@ AUD_EXPORT int32_t aud_io_stream_set_map(AudIoStream* stream,
     return AUD_ERROR_INVALID_ARGUMENT;
   }
   map.publish(routes, count);
-  if (!stream->session->backend->opensByReach()) return AUD_OK;
   bool reopens = false;
   {
     std::lock_guard<std::mutex> control(stream->control);
+    aud_io::Backend& backend = *stream->session->backend;
     aud_io::DeviceRequest& request = stream->request;
-    const uint32_t reach = aud_io::ChannelMap::reachOf(routes, count);
-    const uint32_t needed = aud_io::reachedChannels(
-        0, reach, !(output ? request.outputId : request.inputId).empty(),
-        output);
-    (output ? request.outputReach : request.inputReach) = reach;
-    reopens = stream->device != nullptr &&
-              needed > (output ? stream->format.outputChannels
-                               : stream->format.inputChannels);
+    const uint32_t before = backend.channelsFor(request, output);
+    (output ? request.outputReach : request.inputReach) =
+        aud_io::ChannelMap::reachOf(routes, count, !output);
+    // Where the system is asked for channels a route may need more of them.
+    const uint32_t after = backend.channelsFor(request, output);
+    reopens = stream->device != nullptr && after > before &&
+              after > (output ? stream->format.outputChannels
+                              : stream->format.inputChannels);
   }
   if (reopens) {
     aud_io::requestRecovery(stream, AUD_IO_REASON_REQUEST, aud_io::kAnyDevice);

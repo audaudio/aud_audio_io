@@ -22,7 +22,7 @@
       "jni, jni_flutter": "Android: AudioManager devices, audio focus, RECORD_AUDIO"
     },
     "usedBy": {
-      "aud_audio": "umbrella wires AudIoStream to AudGraph (S4)",
+      "aud_audio": "umbrella wires AudIoStream to AudGraph (S4), chooses the devices of the stream and sets its channel maps",
       "aud_audio_web": "consumes this package"
     }
   }

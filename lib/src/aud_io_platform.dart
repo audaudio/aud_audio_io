@@ -20,6 +20,10 @@ class AudIoPlatform {
   /// The devices; null lets the native backend list them.
   List<AudIoDevice>? devices() => null;
 
+  /// Whether a stream can be told which output it plays on; null asks the
+  /// native backend.
+  bool? choosesOutput() => null;
+
   /// The microphone permission; null lets the native backend answer.
   AudIoPermission? permission() => null;
 

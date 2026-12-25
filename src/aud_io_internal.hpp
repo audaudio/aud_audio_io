@@ -85,7 +85,7 @@ inline uint32_t busChannels(uint32_t asked, uint32_t opened) {
 inline uint32_t reachedChannels(uint32_t asked, uint32_t reach, bool chosen,
                                 bool output) {
   if (reach == 0) return asked;
-  if (!chosen) return kDefaultChannels;
+  if (!chosen) return std::min(reach, kDefaultChannels);
   return output ? (reach + 1) / 2 * 2 : reach;
 }
 
@@ -116,8 +116,8 @@ struct DeviceRequest {
   // channel map: all the device has, two of a smaller one.
   uint32_t outputChannels = 0;
   uint32_t inputChannels = 0;
-  // The channels the routes of a channel map need, at least two; 0 without a
-  // map. For a backend that cannot open a device whole.
+  // The channels the routes of a channel map need, at least two for an
+  // output; 0 without a map. For a backend that asks the system for channels.
   uint32_t outputReach = 0;
   uint32_t inputReach = 0;
   double sampleRate = 0;  // 0: the device's rate
@@ -207,9 +207,12 @@ class Backend {
     return AUD_IO_ERROR_NO_DEVICE;
   }
 
-  // [control] Whether open() asks for the channels the routes of a map need
-  // instead of opening the device whole.
-  virtual bool opensByReach() const { return false; }
+  // [control] The channels open() asks the system for in one direction of
+  // `request`, whose channel map needs DeviceRequest::outputReach or
+  // inputReach; 0 when it opens the device whole, whatever the routes.
+  virtual uint32_t channelsFor(const DeviceRequest& request, bool output) {
+    return 0;
+  }
 
   // [control] A stream closed for good, or did not open: its device is gone
   // and no recovery brings it back. What the platform set up for it can go.
@@ -571,6 +574,13 @@ inline uint32_t lossOf(uint32_t why, const Route& now,
                      (output && format.outputId != now.output &&
                       why == AUD_IO_REASON_DEVICE_REMOVED);
   return rate || outputs || inputs || moved ? why : AUD_IO_REASON_NONE;
+}
+
+// The channels a stream wants the session to have in one direction: those
+// its routes need, with a channel map, not all it could use. A receiver on
+// HDMI stays in stereo for a stream that plays stereo.
+inline uint32_t wantedChannels(uint32_t asked, uint32_t reach) {
+  return reach > 0 ? reach : asked;
 }
 
 // The channels to prefer for one direction of the session, whose route has

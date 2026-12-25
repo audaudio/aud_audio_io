@@ -399,6 +399,16 @@ class IosBackend : public Backend {
     return device;
   }
 
+  // [control] The session prefers what the routes need, as far as the route
+  // of the system has it.
+  uint32_t channelsFor(const DeviceRequest& request, bool output) override {
+    AVAudioSession* session = [AVAudioSession sharedInstance];
+    const NSInteger maximum = output ? session.maximumOutputNumberOfChannels
+                                     : session.maximumInputNumberOfChannels;
+    return std::min(output ? request.outputReach : request.inputReach,
+                    uint32_t(std::max<NSInteger>(maximum, 1)));
+  }
+
   // [control] Once no input is open the session plays again as it did before
   // one was. Not when a device closes: a recovery opens the next at once.
   void streamClosed() override { configure(inputOpen()); }
@@ -481,10 +491,12 @@ class IosBackend : public Backend {
     std::vector<uint32_t> inputs;
     const auto add = [&](const DeviceRequest& request) {
       if ((request.direction & AUD_IO_OUTPUT) != 0) {
-        outputs.push_back(request.outputChannels);
+        outputs.push_back(ios::wantedChannels(request.outputChannels,
+                                              request.outputReach));
       }
       if ((request.direction & AUD_IO_INPUT) != 0) {
-        inputs.push_back(request.inputChannels);
+        inputs.push_back(
+            ios::wantedChannels(request.inputChannels, request.inputReach));
       }
     };
     {

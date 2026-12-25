@@ -277,8 +277,9 @@ external int aud_io_stream_set_devices(
 /// several calls in a row the last one holds. AUD_ERROR_INVALID_ARGUMENT for a
 /// direction without buses, for a route to a channel its bus does not have,
 /// for a route that is there twice and for an input channel with two routes;
-/// the old routes stay then. On Android a route may need a channel the device
-/// was not opened with; the stream reopens as with aud_io_stream_set_devices.
+/// the old routes stay then. On Android and iOS, where the
+/// stream asks the system for the channels its routes need, a route may need
+/// more than it has; the stream reopens as with aud_io_stream_set_devices.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<AudIoStream>,

@@ -7,6 +7,7 @@
 - Keep every channel at its number on wide devices
 - Choose the devices while a stream plays
 - Map several buses to the channels of a device
+- Ask iOS and Android for the channels a map needs
 
 ## 1.1.0 - 2026-12-25
 

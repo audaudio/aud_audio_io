@@ -144,6 +144,11 @@ abstract interface class AudIoSession {
   /// The devices whenever they change.
   Stream<List<AudIoDevice>> get deviceChanges;
 
+  /// Whether a stream can be told which output it plays on. False on iOS,
+  /// where the system routes the output and the user changes it in the
+  /// Control Center; an input can be chosen everywhere.
+  bool get choosesOutput;
+
   /// The microphone permission.
   AudIoPermission get permission;
 

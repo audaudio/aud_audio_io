@@ -18,6 +18,7 @@ void main() {
       );
       addTearDown(session.dispose);
       expect(platform.devices(), isNull);
+      expect(platform.choosesOutput(), isNull);
       expect(platform.permission(), isNull);
       expect(platform.requestPermission(), isNull);
       platform.attach(session);

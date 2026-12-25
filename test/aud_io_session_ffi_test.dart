@@ -30,6 +30,9 @@ class _Platform extends AudIoPlatform {
   ];
 
   @override
+  bool? choosesOutput() => false;
+
+  @override
   AudIoPermission? permission() => AudIoPermission.denied;
 
   @override
@@ -70,6 +73,7 @@ void main() {
       expect(session.pointer.address, isNot(0));
       expect(session.platform, isA<AudIoPlatform>());
       expect(session.streams, isEmpty);
+      expect(session.choosesOutput, isTrue);
       expect(session.devices, const [
         AudIoDevice(
           id: 'null:out',
@@ -222,6 +226,7 @@ void main() {
       );
       expect(platform.attached, android);
       expect(android.devices.single.id, '2');
+      expect(android.choosesOutput, isFalse);
       expect(android.permission, AudIoPermission.denied);
       expect(await android.requestPermission(), AudIoPermission.granted);
       android.dispose();

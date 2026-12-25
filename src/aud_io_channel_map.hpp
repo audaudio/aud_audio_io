@@ -77,9 +77,11 @@ class ChannelMap {
     return true;
   }
 
-  // The channels a device needs for every route, at least two.
-  static uint32_t reachOf(const AudIoChannelRoute* routes, uint32_t count) {
-    uint32_t reach = kDefaultChannels;
+  // The channels a device needs for every route: at least two of an output,
+  // whose second channel is silent then, and one of an input.
+  static uint32_t reachOf(const AudIoChannelRoute* routes, uint32_t count,
+                          bool input) {
+    uint32_t reach = input ? 1 : kDefaultChannels;
     for (uint32_t i = 0; i < count; ++i) {
       reach = std::max(reach, routes[i].device_channel + 1);
     }

@@ -510,11 +510,17 @@ AUD_TEST(map_a_change_while_the_device_thread_plays) {
 // What a backend that cannot open a device whole is asked for.
 AUD_TEST(map_reach_goes_by_the_routes_on_a_chosen_device) {
   const AudIoChannelRoute routes[] = {{0, 0, 0}, {0, 1, 4}};
-  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 0) == 2);
-  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 1) == 2);
-  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 2) == 5);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 0, false) == 2);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 1, false) == 2);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 2, false) == 5);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 0, true) == 1);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 1, true) == 1);
+  AUD_CHECK(aud_io::ChannelMap::reachOf(routes, 2, true) == 5);
   AUD_CHECK(aud_io::reachedChannels(32, 5, true, true) == 6);
   AUD_CHECK(aud_io::reachedChannels(32, 5, true, false) == 5);
   AUD_CHECK(aud_io::reachedChannels(32, 5, false, true) == 2);
+  AUD_CHECK(aud_io::reachedChannels(32, 1, false, false) == 1);
   AUD_CHECK(aud_io::reachedChannels(1, 0, false, true) == 1);
+  AUD_CHECK(aud_io::ios::wantedChannels(32, 2) == 2);
+  AUD_CHECK(aud_io::ios::wantedChannels(6, 0) == 6);
 }
