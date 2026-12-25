@@ -6,6 +6,7 @@
 
 import 'dart:typed_data';
 
+import 'aud_channel_map.dart';
 import 'aud_io_counters.dart';
 import 'aud_io_exception.dart';
 import 'aud_io_notification.dart';
@@ -79,6 +80,21 @@ abstract interface class AudIoStream {
   /// any output but the current one, which the system routes - and for one of
   /// a direction the stream lacks; the stream plays on then.
   void setDevices({String? output, String? input});
+
+  /// Replaces the device channels of the output buses. While the stream
+  /// plays it fades to the new map over 5 ms; of several calls in a row the
+  /// last holds.
+  ///
+  /// Throws an [AudIoException] for a stream without
+  /// `AudIoStreamConfig.outputBuses`, and for a map with a channel its bus
+  /// does not have, with a route that is there twice or with more than
+  /// [AudChannelMap.maxRoutes]; the old map stays then.
+  void setOutputMap(AudChannelMap map);
+
+  /// Replaces the device channels of the input buses, as [setOutputMap] does
+  /// for the output. An input channel records one device channel: a map that
+  /// gives it two is refused.
+  void setInputMap(AudChannelMap map);
 
   /// Zeroes the counters.
   void resetCounters();

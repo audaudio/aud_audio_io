@@ -271,6 +271,29 @@ external int aud_io_stream_set_devices(
   ffi.Pointer<ffi.Char> input_device_id,
 );
 
+/// [control] Replaces the routes of `direction`, AUD_IO_OUTPUT or
+/// AUD_IO_INPUT, of a stream that was opened with buses for it (API 5). While
+/// the stream plays it fades from the old routes to the new ones over 5 ms; of
+/// several calls in a row the last one holds. AUD_ERROR_INVALID_ARGUMENT for a
+/// direction without buses, for a route to a channel its bus does not have,
+/// for a route that is there twice and for an input channel with two routes;
+/// the old routes stay then. On Android a route may need a channel the device
+/// was not opened with; the stream reopens as with aud_io_stream_set_devices.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<AudIoStream>,
+    ffi.Uint32,
+    ffi.Pointer<AudIoChannelRoute>,
+    ffi.Uint32,
+  )
+>()
+external int aud_io_stream_set_map(
+  ffi.Pointer<AudIoStream> stream,
+  int direction,
+  ffi.Pointer<AudIoChannelRoute> routes,
+  int count,
+);
+
 /// [control] Starts the callbacks; from the failed state it reopens first.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<AudIoStream>)>()
 external int aud_io_stream_start(ffi.Pointer<AudIoStream> stream);
@@ -340,11 +363,15 @@ const int AUD_IO_FAULT_XRUN = 5;
 
 const int AUD_IO_INPUT = 2;
 
+const int AUD_IO_MAX_BUSES = 16;
+
 const int AUD_IO_MAX_CHANNELS = 32;
 
 const int AUD_IO_MAX_ID = 128;
 
 const int AUD_IO_MAX_NAME = 128;
+
+const int AUD_IO_MAX_ROUTES = 64;
 
 const int AUD_IO_MAX_SAMPLE_RATES = 16;
 
@@ -473,6 +500,32 @@ const int AUD_IO_STREAM_EXCLUSIVE = 1;
 const int AUD_IO_STREAM_FOLLOW_FORMAT = 4;
 
 const int AUD_IO_STREAM_LATENCY_TUNER = 2;
+
+/// One route of a channel map: a channel of a bus and the channel of the
+/// device it plays on or records from.
+final class AudIoChannelRoute extends ffi.Struct {
+  /// of the render function, from 0
+  @ffi.Uint32()
+  external int bus;
+
+  /// from 0
+  @ffi.Uint32()
+  external int bus_channel;
+
+  /// from 0, below AUD_IO_MAX_CHANNELS
+  @ffi.Uint32()
+  external int device_channel;
+
+  static ffi.Pointer<AudIoChannelRoute> $allocate(
+    ffi.Allocator $allocator, {
+    required int bus,
+    required int bus_channel,
+    required int device_channel,
+  }) => $allocator<AudIoChannelRoute>()
+    ..ref.bus = bus
+    ..ref.bus_channel = bus_channel
+    ..ref.device_channel = device_channel;
+}
 
 /// The counters of a stream since it opened or since the last reset.
 final class AudIoCounters extends ffi.Struct {
@@ -941,6 +994,41 @@ final class AudIoStreamConfig extends ffi.Struct {
   @ffi.Int64()
   external int start_position;
 
+  /// The buses of each direction and their channel map (API 5); a caller of
+  /// API 4 ends the struct before them. With 0 buses the direction has one bus
+  /// of output_channels or input_channels and no map. With a map
+  ///
+  /// - the render function gets every bus, bus `b` with bus_channels[b]
+  /// channels, 1 to AUD_IO_MAX_CHANNELS; output_channels and input_channels
+  /// are not read, the format tells the channels of all buses together
+  /// - the routes count the channels of the device as it was opened: all of a
+  /// device with more than two, two of a smaller one
+  /// - outputs that reach the same device channel add up; a device channel
+  /// may feed several input channels, all from the same block
+  /// - a channel without a route, and a route to a channel the device does not
+  /// have, is silent
+  /// - a device with other channels is no new format: the buses stay
+  @ffi.Uint32()
+  external int num_output_buses;
+
+  @ffi.Uint32()
+  external int num_input_buses;
+
+  external ffi.Pointer<ffi.Uint32> output_bus_channels;
+
+  external ffi.Pointer<ffi.Uint32> input_bus_channels;
+
+  external ffi.Pointer<AudIoChannelRoute> output_routes;
+
+  external ffi.Pointer<AudIoChannelRoute> input_routes;
+
+  /// at most AUD_IO_MAX_ROUTES
+  @ffi.Uint32()
+  external int num_output_routes;
+
+  @ffi.Uint32()
+  external int num_input_routes;
+
   static ffi.Pointer<AudIoStreamConfig> $allocate(
     ffi.Allocator $allocator, {
     required int struct_size,
@@ -957,6 +1045,14 @@ final class AudIoStreamConfig extends ffi.Struct {
     required core.AudRenderFunction render,
     required ffi.Pointer<ffi.Void> render_user,
     required int start_position,
+    required int num_output_buses,
+    required int num_input_buses,
+    required ffi.Pointer<ffi.Uint32> output_bus_channels,
+    required ffi.Pointer<ffi.Uint32> input_bus_channels,
+    required ffi.Pointer<AudIoChannelRoute> output_routes,
+    required ffi.Pointer<AudIoChannelRoute> input_routes,
+    required int num_output_routes,
+    required int num_input_routes,
   }) => $allocator<AudIoStreamConfig>()
     ..ref.struct_size = struct_size
     ..ref.direction = direction
@@ -971,7 +1067,15 @@ final class AudIoStreamConfig extends ffi.Struct {
     ..ref.flags = flags
     ..ref.render = render
     ..ref.render_user = render_user
-    ..ref.start_position = start_position;
+    ..ref.start_position = start_position
+    ..ref.num_output_buses = num_output_buses
+    ..ref.num_input_buses = num_input_buses
+    ..ref.output_bus_channels = output_bus_channels
+    ..ref.input_bus_channels = input_bus_channels
+    ..ref.output_routes = output_routes
+    ..ref.input_routes = input_routes
+    ..ref.num_output_routes = num_output_routes
+    ..ref.num_input_routes = num_input_routes;
 }
 
 /// What a stream got. Changes with every notification that names a new

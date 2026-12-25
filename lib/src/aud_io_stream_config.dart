@@ -4,6 +4,7 @@
 // Use of this source code is governed by terms that can be
 // found in the LICENSE file in the root of this package.
 
+import 'aud_channel_map.dart';
 import 'aud_io_direction.dart';
 import 'aud_io_performance_mode.dart';
 
@@ -32,6 +33,14 @@ class AudIoStreamConfig {
   ///   count on its own, as those of this package do: the stream does not
   ///   hold it after a format change
   /// - [startPosition] the sample position of the first block
+  /// - [outputBuses] the widths of several output buses; null: one bus of
+  ///   [outputChannels] and no map
+  /// - [inputBuses] the widths of several input buses; null: one bus of
+  ///   [inputChannels] and no map
+  /// - [outputMap] the device channels of the [outputBuses]; null: one bus
+  ///   behind the other
+  /// - [inputMap] the device channels of the [inputBuses]; null: one bus
+  ///   behind the other
   const AudIoStreamConfig({
     this.direction = AudIoDirection.output,
     this.outputDeviceId,
@@ -46,7 +55,19 @@ class AudIoStreamConfig {
     this.latencyTuner = true,
     this.followFormat = false,
     this.startPosition = 0,
-  }) : assert(startPosition >= 0, 'the clock starts at 0 or later');
+    this.outputBuses,
+    this.inputBuses,
+    this.outputMap,
+    this.inputMap,
+  }) : assert(startPosition >= 0, 'the clock starts at 0 or later'),
+       assert(
+         outputMap == null || outputBuses != null,
+         'an output map needs the output buses',
+       ),
+       assert(
+         inputMap == null || inputBuses != null,
+         'an input map needs the input buses',
+       );
 
   // ...........................................................................
   /// Output, input or duplex.
@@ -88,6 +109,25 @@ class AudIoStreamConfig {
   /// The sample position of the first block: a stream that takes the place
   /// of another goes on with its clock.
   final int startPosition;
+
+  /// The widths of the output buses, each 1 to 32 channels, at most 16
+  /// buses; null: one bus of [outputChannels] without a map.
+  ///
+  /// With buses the stream takes a wide device whole and keeps the buses on
+  /// every device: another number of device channels is no new format.
+  final List<int>? outputBuses;
+
+  /// The widths of the input buses; null: one bus of [inputChannels] without
+  /// a map.
+  final List<int>? inputBuses;
+
+  /// The device channels of the [outputBuses]; null: one bus behind the
+  /// other, [AudChannelMap.consecutive].
+  final AudChannelMap? outputMap;
+
+  /// The device channels of the [inputBuses]; null: one bus behind the
+  /// other, [AudChannelMap.consecutive].
+  final AudChannelMap? inputMap;
 
   // ...........................................................................
 }

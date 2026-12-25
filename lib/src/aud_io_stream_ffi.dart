@@ -5,13 +5,16 @@
 // found in the LICENSE file in the root of this package.
 
 import 'dart:ffi';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:aud_audio_core/aud_audio_core_bindings.dart' as core;
 import 'package:ffi/ffi.dart';
 
 import 'aud_audio_io_bindings_generated.dart' as bindings;
+import 'aud_channel_map.dart';
 import 'aud_io_counters.dart';
+import 'aud_io_device.dart';
 import 'aud_io_exception.dart';
 import 'aud_io_notification.dart';
 import 'aud_io_native_conversions.dart';
@@ -52,7 +55,18 @@ class AudIoStreamFfi implements AudIoStream {
     AudIoStreamConfig config, {
     required core.AudRenderFunction render,
     Pointer<Void>? user,
-  }) {
+  }) : _output = _Side(
+         bindings.AUD_IO_OUTPUT,
+         config.outputDeviceId,
+         config.outputBuses,
+         config.outputMap,
+       ),
+       _input = _Side(
+         bindings.AUD_IO_INPUT,
+         config.inputDeviceId,
+         config.inputBuses,
+         config.inputMap,
+       ) {
     if (session.isDisposed) {
       throw const AudIoException(
         core.AUD_ERROR_STATE,
@@ -60,7 +74,13 @@ class AudIoStreamFfi implements AudIoStream {
       );
     }
     _pointer = using((arena) {
-      final native = config.toNative(arena, render: render, user: user);
+      final native = config.toNative(
+        arena,
+        render: render,
+        user: user,
+        outputMap: _reachable(_output),
+        inputMap: _reachable(_input),
+      );
       final result = arena<Int32>();
       final pointer = bindings.aud_io_stream_open(
         session.pointer,
@@ -224,7 +244,29 @@ class AudIoStreamFfi implements AudIoStream {
         'choose the devices',
       );
     });
+    for (final (side, id) in [(_output, output), (_input, input)]) {
+      side.deviceId = id;
+      // What the chosen device can take of the map may have changed.
+      if (listed != null && side.map != null) _setMap(side, side.map!);
+    }
   }
+
+  /// Replaces the device channels of the output buses. While the stream
+  /// plays it fades to the new map over 5 ms; of several calls in a row the
+  /// last holds.
+  ///
+  /// Throws an [AudIoException] for a stream without
+  /// `AudIoStreamConfig.outputBuses`, and for a map with a channel its bus
+  /// does not have, with a route that is there twice or with more than
+  /// [AudChannelMap.maxRoutes]; the old map stays then.
+  @override
+  void setOutputMap(AudChannelMap map) => _setMap(_output, map);
+
+  /// Replaces the device channels of the input buses, as [setOutputMap] does
+  /// for the output. An input channel records one device channel: a map that
+  /// gives it two is refused.
+  @override
+  void setInputMap(AudChannelMap map) => _setMap(_input, map);
 
   /// Zeroes the counters.
   @override
@@ -284,10 +326,72 @@ class AudIoStreamFfi implements AudIoStream {
 
   // ...........................................................................
   late Pointer<bindings.AudIoStream> _pointer;
+  final _Side _output;
+  final _Side _input;
+
+  void _setMap(_Side side, AudChannelMap map) {
+    _checkOpen();
+    final native = _reachable(side, map);
+    using((arena) {
+      AudIoException.check(
+        bindings.aud_io_stream_set_map(
+          _pointer,
+          side.direction,
+          native!.toNative(arena),
+          native.routes.length,
+        ),
+        'set the channel map',
+      );
+    });
+    side.map = map;
+  }
+
+  // The routes of [map], or of the map of [side], for the native stream.
+  // Where Dart lists the devices (Android) the system folds the channels a
+  // device lacks into its first two, and the native side cannot tell: the
+  // routes to them stay here, so that they are silent.
+  AudChannelMap? _reachable(_Side side, [AudChannelMap? map]) {
+    final full = map ?? side.map;
+    final channels = _listedChannels(side);
+    if (full == null || channels == null) return full;
+    final beyond = full.beyond(channels);
+    if (beyond.isEmpty) return full;
+    return AudChannelMap([
+      for (final route in full.routes)
+        if (!beyond.contains(route)) route,
+    ]);
+  }
+
+  // The channels of the device of [side] where Dart lists the devices, at
+  // least two; null where it does not or does not know them.
+  int? _listedChannels(_Side side) {
+    final id = side.deviceId;
+    if (id == null) return null;
+    final AudIoDevice? device = session.platform
+        .devices()
+        ?.where((device) => device.id == id)
+        .firstOrNull;
+    final channels = side.direction == bindings.AUD_IO_OUTPUT
+        ? device?.maxOutputChannels
+        : device?.maxInputChannels;
+    return channels == null || channels == 0 ? null : math.max(2, channels);
+  }
 
   void _checkOpen() {
     if (isClosed) {
       throw const AudIoException(core.AUD_ERROR_STATE, 'The stream is closed.');
     }
   }
+}
+
+// #############################################################################
+// One direction of a stream: the device it asked for and the map of its
+// buses.
+class _Side {
+  _Side(this.direction, this.deviceId, List<int>? buses, AudChannelMap? map)
+    : map = buses == null ? null : map ?? AudChannelMap.consecutive(buses);
+
+  final int direction;
+  String? deviceId;
+  AudChannelMap? map;
 }

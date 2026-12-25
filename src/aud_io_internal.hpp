@@ -76,6 +76,19 @@ inline uint32_t busChannels(uint32_t asked, uint32_t opened) {
   return asked > 0 ? asked : std::min(opened, kDefaultChannels);
 }
 
+// The channels to ask for where the system does not tell those of a device
+// (Android). `asked` and `reach` as in DeviceRequest, `chosen` whether the
+// stream named the device. Asked for more channels than a device has, the
+// system folds them into the first two; so a map gets more than two on a
+// chosen device only, never on the default one that took its place. An output
+// goes by pairs, for which there are channel masks.
+inline uint32_t reachedChannels(uint32_t asked, uint32_t reach, bool chosen,
+                                bool output) {
+  if (reach == 0) return asked;
+  if (!chosen) return kDefaultChannels;
+  return output ? (reach + 1) / 2 * 2 : reach;
+}
+
 // What a device got from the backend.
 struct DeviceFormat {
   double sampleRate = 0;
@@ -99,8 +112,14 @@ struct DeviceRequest {
   uint32_t direction = AUD_IO_OUTPUT;
   std::string outputId;  // empty: the default output
   std::string inputId;   // empty: the default input
-  uint32_t outputChannels = 0;  // 0: the route's channels
+  // 0: the route's channels. AUD_IO_MAX_CHANNELS for a direction with a
+  // channel map: all the device has, two of a smaller one.
+  uint32_t outputChannels = 0;
   uint32_t inputChannels = 0;
+  // The channels the routes of a channel map need, at least two; 0 without a
+  // map. For a backend that cannot open a device whole.
+  uint32_t outputReach = 0;
+  uint32_t inputReach = 0;
   double sampleRate = 0;  // 0: the device's rate
   uint32_t bufferFrames = 0;
   uint32_t maxFrames = kDefaultMaxFrames;
@@ -187,6 +206,10 @@ class Backend {
     }
     return AUD_IO_ERROR_NO_DEVICE;
   }
+
+  // [control] Whether open() asks for the channels the routes of a map need
+  // instead of opening the device whole.
+  virtual bool opensByReach() const { return false; }
 
   // [control] A stream closed for good, or did not open: its device is gone
   // and no recovery brings it back. What the platform set up for it can go.

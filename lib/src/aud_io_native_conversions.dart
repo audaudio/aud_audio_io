@@ -11,6 +11,7 @@ import 'package:aud_audio_core/aud_audio_core_ffi.dart';
 import 'package:ffi/ffi.dart';
 
 import 'aud_audio_io_bindings_generated.dart' as bindings;
+import 'aud_channel_map.dart';
 import 'aud_io_counters.dart';
 import 'aud_io_device.dart';
 import 'aud_io_direction.dart';
@@ -132,15 +133,45 @@ extension AudNativeIoDeviceToDart on bindings.AudIoDevice {
   );
 }
 
+/// Writes an [AudChannelMap] into the routes of the C API.
+extension AudChannelMapToNative on AudChannelMap {
+  /// Writes the routes into an array allocated in [arena].
+  Pointer<bindings.AudIoChannelRoute> toNative(Arena arena) {
+    final native = arena<bindings.AudIoChannelRoute>(routes.length + 1);
+    for (final (i, route) in routes.indexed) {
+      native[i]
+        ..bus = route.bus
+        ..bus_channel = route.busChannel
+        ..device_channel = route.deviceChannel;
+    }
+    return native;
+  }
+}
+
 /// Writes an [AudIoStreamConfig] into the struct of the C API.
 extension AudIoStreamConfigToNative on AudIoStreamConfig {
   /// Writes the configuration with [render] and [user] into a struct of the
-  /// C API allocated in [arena].
+  /// C API allocated in [arena]. [outputMap] and [inputMap] take the place of
+  /// those of the configuration.
   Pointer<bindings.AudIoStreamConfig> toNative(
     Arena arena, {
     required core.AudRenderFunction render,
     Pointer<Void>? user,
+    AudChannelMap? outputMap,
+    AudChannelMap? inputMap,
   }) {
+    Pointer<Uint32> widths(List<int>? buses) {
+      final native = arena<Uint32>((buses?.length ?? 0) + 1);
+      for (final (i, width) in (buses ?? const <int>[]).indexed) {
+        native[i] = width;
+      }
+      return native;
+    }
+
+    AudChannelMap mapOf(List<int>? buses, AudChannelMap? map) =>
+        map ?? AudChannelMap.consecutive(buses ?? const []);
+    final output = mapOf(outputBuses, outputMap ?? this.outputMap);
+    final input = mapOf(inputBuses, inputMap ?? this.inputMap);
     final native = arena<bindings.AudIoStreamConfig>();
     native.ref
       ..struct_size = sizeOf<bindings.AudIoStreamConfig>()
@@ -163,7 +194,15 @@ extension AudIoStreamConfigToNative on AudIoStreamConfig {
           (followFormat ? bindings.AUD_IO_STREAM_FOLLOW_FORMAT : 0)
       ..render = render
       ..render_user = user ?? nullptr
-      ..start_position = startPosition;
+      ..start_position = startPosition
+      ..num_output_buses = outputBuses?.length ?? 0
+      ..num_input_buses = inputBuses?.length ?? 0
+      ..output_bus_channels = widths(outputBuses)
+      ..input_bus_channels = widths(inputBuses)
+      ..output_routes = output.toNative(arena)
+      ..input_routes = input.toNative(arena)
+      ..num_output_routes = output.routes.length
+      ..num_input_routes = input.routes.length;
     return native;
   }
 }

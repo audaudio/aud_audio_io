@@ -370,7 +370,10 @@ class AndroidDevice : public Device {
     if (output) {
       const int32_t result =
           openStream(oboe::Direction::Output, request_.outputId,
-                     request_.outputChannels, request_.sampleRate, &output_);
+                     reachedChannels(request_.outputChannels,
+                                     request_.outputReach,
+                                     !request_.outputId.empty(), true),
+                     request_.sampleRate, &output_);
       if (result != AUD_OK) return result;
     }
     if (input) {
@@ -379,7 +382,10 @@ class AndroidDevice : public Device {
           output_ != nullptr ? output_->getSampleRate() : request_.sampleRate;
       const int32_t result =
           openStream(oboe::Direction::Input, request_.inputId,
-                     request_.inputChannels, rate, &input_);
+                     reachedChannels(request_.inputChannels,
+                                     request_.inputReach,
+                                     !request_.inputId.empty(), false),
+                     rate, &input_);
       if (result != AUD_OK) return result;
     }
     if (output_ != nullptr) {
@@ -729,6 +735,9 @@ class AndroidBackend : public Backend {
   }
   int32_t permission() override { return AUD_ERROR_UNSUPPORTED; }
   int32_t requestPermission() override { return AUD_ERROR_UNSUPPORTED; }
+
+  // Android does not tell the native side what channels a device has.
+  bool opensByReach() const override { return true; }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
                                AudIoStream* stream, int32_t* result,

@@ -201,6 +201,189 @@ void main() {
       });
     });
 
+    group('with buses and a map', () {
+      const bus34 = AudChannelMap([
+        AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: 2),
+        AudChannelRoute(bus: 0, busChannel: 1, deviceChannel: 3),
+      ]);
+      const bus56 = AudChannelMap([
+        AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: 4),
+        AudChannelRoute(bus: 0, busChannel: 1, deviceChannel: 5),
+      ]);
+
+      // The device channels that sound in the block after the next.
+      Set<int> sounding(AudIoStream stream) {
+        final channels = stream.format.deviceOutputChannels;
+        late Float32List output;
+        for (var i = 0; i < 2; i++) {
+          output = stream.debugProcess(
+            frames: 480,
+            hostTimeNs: AudClock.nowNs(),
+          );
+        }
+        return {
+          for (var i = 0; i < output.length; i++)
+            if (output[i] != 0) i % channels,
+        };
+      }
+
+      test('setOutputMap(map) moves a bus while the stream plays', () {
+        session.inject(AudIoFault.hotPlug, 8);
+        final stream = session.open(
+          const AudIoStreamConfig(
+            outputDeviceId: 'null:usb:1',
+            outputBuses: [2],
+          ),
+          render: AudIoStreamFfi.sineRender,
+        )..start();
+        expect(stream.format.outputChannels, 2);
+        expect(sounding(stream), {0, 1});
+        stream.setOutputMap(bus34);
+        expect(sounding(stream), {2, 3});
+      });
+
+      test('setInputMap(map) picks the input of a bus', () {
+        session.inject(AudIoFault.hotPlug, 8);
+        final stream = session.open(
+          const AudIoStreamConfig(
+            direction: AudIoDirection.duplex,
+            outputDeviceId: 'null:usb:1',
+            inputDeviceId: 'null:usb:1',
+            outputBuses: [1],
+            inputBuses: [1],
+          ),
+          render: AudIoStreamFfi.thruRender,
+        )..start();
+        stream.setInputMap(
+          const AudChannelMap([
+            AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: 4),
+          ]),
+        );
+        final input = Float32List(480 * 8);
+        for (var f = 0; f < 480; f++) {
+          input[f * 8 + 4] = 0.5;
+        }
+        late Float32List output;
+        for (var i = 0; i < 2; i++) {
+          output = stream.debugProcess(
+            frames: 480,
+            hostTimeNs: AudClock.nowNs(),
+            input: input,
+          );
+        }
+        expect(output[479 * 8], 0.5);
+      });
+
+      test('refuses a map its buses cannot take and keeps the old one', () {
+        session.inject(AudIoFault.hotPlug, 8);
+        final stream = session.open(
+          const AudIoStreamConfig(
+            outputDeviceId: 'null:usb:1',
+            outputBuses: [2],
+            outputMap: bus34,
+          ),
+          render: AudIoStreamFfi.sineRender,
+        )..start();
+        final refused = throwsA(isA<AudIoException>());
+        expect(
+          () => stream.setOutputMap(AudChannelMap.consecutive(const [2, 2])),
+          refused,
+        );
+        expect(() => stream.setInputMap(bus34), refused);
+        expect(sounding(stream), {2, 3});
+      });
+
+      test('refuses a map of a stream without buses', () {
+        final stream = session.open(
+          const AudIoStreamConfig(),
+          render: AudIoStreamFfi.sineRender,
+        );
+        expect(
+          () => stream.setOutputMap(bus34),
+          throwsA(isA<AudIoException>()),
+        );
+      });
+
+      test('keeps back the inputs a listed device does not have', () {
+        final listing = AudIoSessionFfi(
+          backend: AudIoBackend.nullDevice,
+          directions: AudIoDirection.duplex,
+          manualClock: true,
+          platform: const _ListingPlatform(),
+        );
+        addTearDown(listing.dispose);
+        listing.inject(AudIoFault.hotPlug, 8);
+        final stream = listing.open(
+          const AudIoStreamConfig(
+            direction: AudIoDirection.duplex,
+            inputDeviceId: 'null:usb:1',
+            outputBuses: [1],
+            inputBuses: [1],
+          ),
+          render: AudIoStreamFfi.thruRender,
+        )..start();
+        // The last frame of the monitor with 0.5 on every input channel.
+        double monitored(int deviceChannel) {
+          stream.setInputMap(
+            AudChannelMap([
+              AudChannelRoute(
+                bus: 0,
+                busChannel: 0,
+                deviceChannel: deviceChannel,
+              ),
+            ]),
+          );
+          final input = Float32List(480 * 8)..fillRange(0, 480 * 8, 0.5);
+          late Float32List output;
+          for (var i = 0; i < 2; i++) {
+            output = stream.debugProcess(
+              frames: 480,
+              hostTimeNs: AudClock.nowNs(),
+              input: input,
+            );
+          }
+          return output[479 * 2];
+        }
+
+        expect(monitored(5), 0.5);
+        expect(monitored(6), 0);
+      });
+
+      test('keeps back the routes a listed device cannot take', () async {
+        // The platform lists the interface with four channels: what the
+        // system would fold into the first two stays silent.
+        final listing = AudIoSessionFfi(
+          backend: AudIoBackend.nullDevice,
+          directions: AudIoDirection.duplex,
+          manualClock: true,
+          platform: const _ListingPlatform(),
+        );
+        addTearDown(listing.dispose);
+        listing.inject(AudIoFault.hotPlug, 8);
+        final stream = listing.open(
+          const AudIoStreamConfig(
+            outputDeviceId: 'null:usb:1',
+            outputBuses: [2],
+            outputMap: bus56,
+          ),
+          render: AudIoStreamFfi.sineRender,
+        )..start();
+        expect(sounding(stream), isEmpty);
+        stream.setOutputMap(bus34);
+        expect(sounding(stream), {2, 3});
+
+        // The default device, of which nothing is known, gets them all; the
+        // null device is one of two channels.
+        stream.setOutputMap(bus56);
+        final recovered = next(stream, AudIoNotificationType.recovered);
+        stream.setDevices(output: 'null:out');
+        await recovered;
+        expect(sounding(stream), isEmpty);
+        stream.setOutputMap(AudChannelMap.consecutive(const [2]));
+        expect(sounding(stream), {0, 1});
+      });
+    });
+
     test('an input stream has no output', () {
       final stream = session.open(
         const AudIoStreamConfig(direction: AudIoDirection.input),
@@ -307,6 +490,8 @@ void main() {
         () => stream.acknowledge(1),
         stream.resetCounters,
         stream.setDevices,
+        () => stream.setOutputMap(const AudChannelMap([])),
+        () => stream.setInputMap(const AudChannelMap([])),
         () => stream.debugProcess(frames: 1, hostTimeNs: 0),
       ];
       for (final call in calls) {
@@ -428,6 +613,14 @@ class _ListingPlatform extends AudIoPlatform {
       name: 'Null output',
       directions: AudIoDirection.output,
       route: AudIoRoute.virtual,
+    ),
+    AudIoDevice(
+      id: 'null:usb:1',
+      name: 'Null interface',
+      directions: AudIoDirection.duplex,
+      route: AudIoRoute.usb,
+      maxOutputChannels: 4,
+      maxInputChannels: 6,
     ),
   ];
 }

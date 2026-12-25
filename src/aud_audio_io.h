@@ -63,6 +63,9 @@ extern "C" {
 #define AUD_IO_MAX_NAME 128
 #define AUD_IO_MAX_SAMPLE_RATES 16
 #define AUD_IO_MAX_CHANNELS 32
+// The buses and the routes of a channel map, per direction.
+#define AUD_IO_MAX_BUSES 16
+#define AUD_IO_MAX_ROUTES 64
 
 // Results beyond the result codes of aud_abi.h.
 enum {
@@ -190,6 +193,14 @@ enum {
   AUD_IO_STREAM_FOLLOW_FORMAT = 1 << 2,
 };
 
+// One route of a channel map: a channel of a bus and the channel of the
+// device it plays on or records from.
+typedef struct AudIoChannelRoute {
+  uint32_t bus;             // of the render function, from 0
+  uint32_t bus_channel;     // from 0
+  uint32_t device_channel;  // from 0, below AUD_IO_MAX_CHANNELS
+} AudIoChannelRoute;
+
 // What a stream asks for. A field left 0 takes the default.
 typedef struct AudIoStreamConfig {
   uint32_t struct_size;
@@ -215,6 +226,28 @@ typedef struct AudIoStreamConfig {
   // that takes the place of another goes on with its clock. A caller of API
   // 3 ends the struct before it and starts at 0.
   int64_t start_position;
+  // The buses of each direction and their channel map (API 5); a caller of
+  // API 4 ends the struct before them. With 0 buses the direction has one bus
+  // of output_channels or input_channels and no map. With a map
+  //
+  // - the render function gets every bus, bus `b` with bus_channels[b]
+  //   channels, 1 to AUD_IO_MAX_CHANNELS; output_channels and input_channels
+  //   are not read, the format tells the channels of all buses together
+  // - the routes count the channels of the device as it was opened: all of a
+  //   device with more than two, two of a smaller one
+  // - outputs that reach the same device channel add up; a device channel
+  //   may feed several input channels, all from the same block
+  // - a channel without a route, and a route to a channel the device does not
+  //   have, is silent
+  // - a device with other channels is no new format: the buses stay
+  uint32_t num_output_buses;
+  uint32_t num_input_buses;
+  const uint32_t* output_bus_channels;
+  const uint32_t* input_bus_channels;
+  const AudIoChannelRoute* output_routes;
+  const AudIoChannelRoute* input_routes;
+  uint32_t num_output_routes;  // at most AUD_IO_MAX_ROUTES
+  uint32_t num_input_routes;
 } AudIoStreamConfig;
 
 // States of a stream.
@@ -467,6 +500,19 @@ AUD_EXPORT int32_t aud_io_stream_stop(AudIoStream* stream);
 AUD_EXPORT int32_t aud_io_stream_set_devices(AudIoStream* stream,
                                              const char* output_device_id,
                                              const char* input_device_id);
+
+// [control] Replaces the routes of `direction`, AUD_IO_OUTPUT or
+// AUD_IO_INPUT, of a stream that was opened with buses for it (API 5). While
+// the stream plays it fades from the old routes to the new ones over 5 ms; of
+// several calls in a row the last one holds. AUD_ERROR_INVALID_ARGUMENT for a
+// direction without buses, for a route to a channel its bus does not have,
+// for a route that is there twice and for an input channel with two routes;
+// the old routes stay then. On Android a route may need a channel the device
+// was not opened with; the stream reopens as with aud_io_stream_set_devices.
+AUD_EXPORT int32_t aud_io_stream_set_map(AudIoStream* stream,
+                                         uint32_t direction,
+                                         const AudIoChannelRoute* routes,
+                                         uint32_t count);
 
 // [control] The AUD_IO_STATE_* of the stream.
 AUD_EXPORT int32_t aud_io_stream_state(AudIoStream* stream);

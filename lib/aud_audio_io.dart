@@ -10,6 +10,7 @@
 library;
 
 export 'src/aud_audio_io_version.dart';
+export 'src/aud_channel_map.dart';
 export 'src/aud_io_constants.dart';
 export 'src/aud_io_counters.dart';
 export 'src/aud_io_device.dart';
