@@ -382,6 +382,47 @@ void main() {
         stream.setOutputMap(AudChannelMap.consecutive(const [2]));
         expect(sounding(stream), {0, 1});
       });
+
+      test('gives a listed device the routes it takes, in one go', () async {
+        final listing = AudIoSessionFfi(
+          backend: AudIoBackend.nullDevice,
+          directions: AudIoDirection.duplex,
+          manualClock: true,
+          platform: const _ListingPlatform(),
+        );
+        addTearDown(listing.dispose);
+        listing.inject(AudIoFault.hotPlug, 8);
+        final stream = listing.open(
+          AudIoStreamConfig(
+            direction: AudIoDirection.duplex,
+            inputBuses: const [2],
+            // The platform lists six inputs.
+            inputMap: const AudChannelMap([
+              AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: 5),
+              AudChannelRoute(bus: 0, busChannel: 1, deviceChannel: 6),
+            ]),
+            outputBuses: const [2],
+            // On 3 and 4, and on 5 and 6, which the platform does not list.
+            outputMap: AudChannelMap([...bus34.routes, ...bus56.routes]),
+          ),
+          render: AudIoStreamFfi.thruRender,
+        )..start();
+        final recovered = next(stream, AudIoNotificationType.recovered);
+        stream.setDevices(output: 'null:usb:1', input: 'null:usb:1');
+        await recovered;
+        expect(stream.counters.recoveries, 1);
+        // The inputs 6 and 7 sound: 6 comes back on 3, 7 is kept back.
+        final input = Float32List(480 * 8);
+        for (var i = 0; i < input.length; i++) {
+          if (i % 8 >= 5 && i % 8 <= 6) input[i] = 0.5;
+        }
+        final output = stream.debugProcess(
+          frames: 480,
+          hostTimeNs: AudClock.nowNs(),
+          input: input,
+        );
+        expect(output.sublist(479 * 8), [0, 0, 0.5, 0, 0, 0, 0, 0]);
+      });
     });
 
     test('an input stream has no output', () {

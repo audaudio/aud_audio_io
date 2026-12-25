@@ -548,16 +548,27 @@ struct Route {
   double rate = 0;       // the hardware's rate; 0: unknown
   uint32_t outputs = 0;  // the channels per direction
   uint32_t inputs = 0;
+  uint32_t mostOutputs = 0;  // those the route could have; 0: unknown
+  uint32_t mostInputs = 0;
   std::string output;  // the UID of the first port per direction
   std::string input;
 };
+
+// The channels a stream wants the session to have in one direction: those
+// its routes need, with a channel map, not all it could use. A receiver on
+// HDMI stays in stereo for a stream that plays stereo.
+inline uint32_t wantedChannels(uint32_t asked, uint32_t reach) {
+  return reach > 0 ? reach : asked;
+}
 
 // Why a device reopens after the route changed for `why`, an
 // AUD_IO_REASON_*, AUD_IO_REASON_NONE while it keeps running: a stream
 // that follows the hardware reopens for a new rate, as on macOS, any stream
 // where the route would open with other channels, one with input on the new
 // input; iOS moves the output itself, so the output reopens only once the
-// old one is gone.
+// old one is gone. The session keeps the channels it was asked for: a device
+// that came and has more of those the stream wants is opened to ask for them,
+// once, whatever it grants.
 inline uint32_t lossOf(uint32_t why, const Route& now,
                        const DeviceRequest& request,
                        const DeviceFormat& format) {
@@ -573,14 +584,18 @@ inline uint32_t lossOf(uint32_t why, const Route& now,
   const bool moved = (input && format.inputId != now.input) ||
                      (output && format.outputId != now.output &&
                       why == AUD_IO_REASON_DEVICE_REMOVED);
-  return rate || outputs || inputs || moved ? why : AUD_IO_REASON_NONE;
-}
-
-// The channels a stream wants the session to have in one direction: those
-// its routes need, with a channel map, not all it could use. A receiver on
-// HDMI stays in stereo for a stream that plays stereo.
-inline uint32_t wantedChannels(uint32_t asked, uint32_t reach) {
-  return reach > 0 ? reach : asked;
+  const bool wider =
+      why == AUD_IO_REASON_DEVICE_ADDED &&
+      ((output && std::min(wantedChannels(request.outputChannels,
+                                          request.outputReach),
+                           now.mostOutputs) >
+                      std::max(format.outputChannels, kDefaultChannels)) ||
+       (input &&
+        std::min(wantedChannels(request.inputChannels, request.inputReach),
+                 now.mostInputs) >
+            std::max(format.inputChannels, kDefaultChannels)));
+  return rate || outputs || inputs || moved || wider ? why
+                                                     : AUD_IO_REASON_NONE;
 }
 
 // The channels to prefer for one direction of the session, whose route has

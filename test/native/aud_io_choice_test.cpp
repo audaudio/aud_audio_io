@@ -133,7 +133,7 @@ AUD_TEST(choice_a_device_is_chosen_while_the_stream_plays) {
   AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
   AUD_CHECK(rig.renders());
   rig.plug(8);
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
   AUD_CHECK(rig.waitRunning());
@@ -147,7 +147,7 @@ AUD_TEST(choice_a_device_is_chosen_while_the_stream_plays) {
   AUD_CHECK(rig.count(AUD_IO_NOTIFY_DISCONNECTED) == 0);
   AUD_CHECK(rig.count(AUD_IO_NOTIFY_FORMAT_CHANGED) == 0);
   // And back to the default device.
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "", "") == AUD_OK);
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "", "", nullptr, 0, nullptr, 0) == AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 2));
   format = rig.format();
   AUD_CHECK(is(format.output_device_id, "null:out"));
@@ -164,7 +164,7 @@ AUD_TEST(choice_only_the_direction_that_lost_its_device_falls_back) {
   rig.plug(8);  // null:usb:2, the output
   AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
   AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:2",
-                                      "null:usb:1") == AUD_OK);
+                                      "null:usb:1", nullptr, 0, nullptr, 0) == AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
   AUD_CHECK(is(rig.format().input_device_id, "null:usb:1"));
   rig.plug(0);
@@ -181,7 +181,7 @@ AUD_TEST(choice_only_the_direction_that_lost_its_device_falls_back) {
   AUD_CHECK(rig.count(AUD_IO_NOTIFY_RECOVERED) == 2);
   AUD_CHECK(is(rig.format().output_device_id, "null:out"));
   AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:3",
-                                      "null:usb:1") == AUD_OK);
+                                      "null:usb:1", nullptr, 0, nullptr, 0) == AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 3));
   format = rig.format();
   AUD_CHECK(is(format.output_device_id, "null:usb:3"));
@@ -194,7 +194,7 @@ AUD_TEST(choice_both_directions_of_one_device_fall_back) {
   rig.plug(4);
   AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
   AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1",
-                                      "null:usb:1") == AUD_OK);
+                                      "null:usb:1", nullptr, 0, nullptr, 0) == AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
   rig.plug(0);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 2));
@@ -208,7 +208,7 @@ AUD_TEST(choice_a_short_outage_keeps_the_chosen_device) {
   Rig rig(AUD_IO_OUTPUT);
   rig.plug(8);
   AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
   AUD_CHECK(aud_io_null_inject(rig.session, AUD_IO_FAULT_DISCONNECT, 60) ==
@@ -223,14 +223,14 @@ AUD_TEST(choice_an_unknown_device_is_refused_before_anything_closes) {
   Rig rig(AUD_IO_OUTPUT);
   rig.plug(8);
   AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "nowhere", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "nowhere", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_IO_ERROR_NO_DEVICE);
   // An input is no output.
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:in", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:in", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_IO_ERROR_NO_DEVICE);
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, nullptr, "null:usb:1") ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, nullptr, "null:usb:1", nullptr, 0, nullptr, 0) ==
             AUD_ERROR_INVALID_ARGUMENT);
-  AUD_CHECK(aud_io_stream_set_devices(nullptr, nullptr, nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(nullptr, nullptr, nullptr, nullptr, 0, nullptr, 0) ==
             AUD_ERROR_INVALID_ARGUMENT);
   sleepMs(20);
   AUD_CHECK(rig.count(AUD_IO_NOTIFY_RECOVERED) == 0);
@@ -246,7 +246,7 @@ AUD_TEST(choice_ten_in_a_row_end_on_the_last) {
   for (int i = 0; i < 10; ++i) {
     AUD_CHECK(aud_io_stream_set_devices(
                   rig.stream, i % 2 == 0 ? "null:usb:1" : "null:usb:2",
-                  nullptr) == AUD_OK);
+                  nullptr, nullptr, 0, nullptr, 0) == AUD_OK);
     if (i % 3 == 0) sleepMs(2);
   }
   AUD_CHECK(waitUntil([&] {
@@ -263,7 +263,7 @@ AUD_TEST(choice_ten_in_a_row_end_on_the_last) {
 AUD_TEST(choice_a_stopped_stream_stays_stopped) {
   Rig rig(AUD_IO_OUTPUT);
   rig.plug(8);
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
   AUD_CHECK(aud_io_stream_state(rig.stream) == AUD_IO_STATE_STOPPED);
@@ -281,7 +281,7 @@ AUD_TEST(choice_during_an_interruption_waits_for_its_end) {
   AUD_CHECK(aud_io_null_inject(rig.session, AUD_IO_FAULT_INTERRUPT, 1) ==
             AUD_OK);
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_INTERRUPTED, 1));
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr) ==
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr, nullptr, 0, nullptr, 0) ==
             AUD_OK);
   sleepMs(20);
   AUD_CHECK(aud_io_stream_state(rig.stream) == AUD_IO_STATE_INTERRUPTED);
@@ -290,5 +290,28 @@ AUD_TEST(choice_during_an_interruption_waits_for_its_end) {
   AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RESUMED, 1));
   AUD_CHECK(rig.waitRunning());
   AUD_CHECK(is(rig.format().output_device_id, "null:usb:1"));
+  AUD_CHECK(rig.renders());
+}
+
+// A stream that does not run while the system holds the audio hears that its
+// choice waits, and opens at the end of the interruption, still stopped.
+AUD_TEST(choice_of_a_stopped_stream_during_an_interruption) {
+  Rig rig(AUD_IO_OUTPUT);
+  rig.plug(8);
+  AUD_CHECK(aud_io_null_inject(rig.session, AUD_IO_FAULT_INTERRUPT, 1) ==
+            AUD_OK);
+  AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_INTERRUPTED, 1));
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:1", nullptr,
+                                      nullptr, 0, nullptr, 0) == AUD_OK);
+  AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_INTERRUPTED, 2));
+  AUD_CHECK(rig.count(AUD_IO_NOTIFY_RECOVERED) == 0);
+  AUD_CHECK(aud_io_null_inject(rig.session, AUD_IO_FAULT_INTERRUPT, 0) ==
+            AUD_OK);
+  AUD_CHECK(rig.waitCount(AUD_IO_NOTIFY_RESUMED, 1));
+  AUD_CHECK(rig.count(AUD_IO_NOTIFY_RECOVERED) == 1);
+  AUD_CHECK(aud_io_stream_state(rig.stream) == AUD_IO_STATE_STOPPED);
+  AUD_CHECK(is(rig.format().output_device_id, "null:usb:1"));
+  AUD_CHECK(rig.meter.blocks.load() == 0);
+  AUD_CHECK(aud_io_stream_start(rig.stream) == AUD_OK);
   AUD_CHECK(rig.renders());
 }

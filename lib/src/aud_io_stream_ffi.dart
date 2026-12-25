@@ -78,8 +78,8 @@ class AudIoStreamFfi implements AudIoStream {
         arena,
         render: render,
         user: user,
-        outputMap: _reachable(_output),
-        inputMap: _reachable(_input),
+        outputMap: _reachable(_output, deviceId: _output.deviceId),
+        inputMap: _reachable(_input, deviceId: _input.deviceId),
       );
       final result = arena<Int32>();
       final pointer = bindings.aud_io_stream_open(
@@ -232,6 +232,12 @@ class AudIoStreamFfi implements AudIoStream {
         }
       }
     }
+    // What the chosen device can take of the maps may be another part; it
+    // goes with the device, so that this opens once and for its channels.
+    AudChannelMap? takenBy(_Side side, String? id) =>
+        listed == null ? null : _reachable(side, deviceId: id);
+    final outputMap = takenBy(_output, output);
+    final inputMap = takenBy(_input, input);
     using((arena) {
       Pointer<Char> native(String? id) =>
           id == null ? nullptr : id.toNativeUtf8(allocator: arena).cast();
@@ -240,15 +246,16 @@ class AudIoStreamFfi implements AudIoStream {
           _pointer,
           native(output),
           native(input),
+          outputMap?.toNative(arena) ?? nullptr,
+          outputMap?.routes.length ?? 0,
+          inputMap?.toNative(arena) ?? nullptr,
+          inputMap?.routes.length ?? 0,
         ),
         'choose the devices',
       );
     });
-    for (final (side, id) in [(_output, output), (_input, input)]) {
-      side.deviceId = id;
-      // What the chosen device can take of the map may have changed.
-      if (listed != null && side.map != null) _setMap(side, side.map!);
-    }
+    _output.deviceId = output;
+    _input.deviceId = input;
   }
 
   /// Replaces the device channels of the output buses. While the stream
@@ -331,7 +338,7 @@ class AudIoStreamFfi implements AudIoStream {
 
   void _setMap(_Side side, AudChannelMap map) {
     _checkOpen();
-    final native = _reachable(side, map);
+    final native = _reachable(side, map: map, deviceId: side.deviceId);
     using((arena) {
       AudIoException.check(
         bindings.aud_io_stream_set_map(
@@ -350,9 +357,13 @@ class AudIoStreamFfi implements AudIoStream {
   // Where Dart lists the devices (Android) the system folds the channels a
   // device lacks into its first two, and the native side cannot tell: the
   // routes to them stay here, so that they are silent.
-  AudChannelMap? _reachable(_Side side, [AudChannelMap? map]) {
+  AudChannelMap? _reachable(
+    _Side side, {
+    required String? deviceId,
+    AudChannelMap? map,
+  }) {
     final full = map ?? side.map;
-    final channels = _listedChannels(side);
+    final channels = _listedChannels(side.direction, deviceId);
     if (full == null || channels == null) return full;
     final beyond = full.beyond(channels);
     if (beyond.isEmpty) return full;
@@ -362,16 +373,15 @@ class AudIoStreamFfi implements AudIoStream {
     ]);
   }
 
-  // The channels of the device of [side] where Dart lists the devices, at
-  // least two; null where it does not or does not know them.
-  int? _listedChannels(_Side side) {
-    final id = side.deviceId;
+  // The channels of the device [id] where Dart lists the devices, at least
+  // two; null where it does not or does not know them.
+  int? _listedChannels(int direction, String? id) {
     if (id == null) return null;
     final AudIoDevice? device = session.platform
         .devices()
         ?.where((device) => device.id == id)
         .firstOrNull;
-    final channels = side.direction == bindings.AUD_IO_OUTPUT
+    final channels = direction == bindings.AUD_IO_OUTPUT
         ? device?.maxOutputChannels
         : device?.maxInputChannels;
     return channels == null || channels == 0 ? null : math.max(2, channels);

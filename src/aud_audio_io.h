@@ -492,14 +492,24 @@ AUD_EXPORT int32_t aud_io_stream_stop(AudIoStream* stream);
 // closes the device and opens the chosen ones; the stream keeps its clock,
 // which jumps by the gap, and reports AUD_IO_NOTIFY_RECOVERED or
 // AUD_IO_NOTIFY_FORMAT_CHANGED as after a loss, also when the devices are the
-// ones it has. A stopped stream reopens and stays stopped. Of several calls
-// in a row the last one holds. AUD_IO_ERROR_NO_DEVICE for a device that is
+// ones it has. A stopped stream reopens and stays stopped. While the system
+// holds the audio it reports AUD_IO_NOTIFY_INTERRUPTED once more and opens
+// the devices when the interruption ends. Of several calls in a row the last
+// one holds.
+//
+// `output_routes` and `input_routes` replace the routes of a direction
+// together with its device, as aud_io_stream_set_map does; NULL keeps them.
+//
+// AUD_IO_ERROR_NO_DEVICE for a device that is
 // not there - on iOS for any output but the current one, which the system
 // routes -, AUD_ERROR_INVALID_ARGUMENT for one of a direction the stream
-// lacks; the stream plays on then.
-AUD_EXPORT int32_t aud_io_stream_set_devices(AudIoStream* stream,
-                                             const char* output_device_id,
-                                             const char* input_device_id);
+// lacks and for routes aud_io_stream_set_map refuses; the stream plays on as
+// it was then.
+AUD_EXPORT int32_t aud_io_stream_set_devices(
+    AudIoStream* stream, const char* output_device_id,
+    const char* input_device_id, const AudIoChannelRoute* output_routes,
+    uint32_t num_output_routes, const AudIoChannelRoute* input_routes,
+    uint32_t num_input_routes);
 
 // [control] Replaces the routes of `direction`, AUD_IO_OUTPUT or
 // AUD_IO_INPUT, of a stream that was opened with buses for it (API 5). While

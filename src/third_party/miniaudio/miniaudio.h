@@ -35906,6 +35906,42 @@ static ma_result ma_device_init_internal__coreaudio(ma_context* pContext, ma_dev
         }
 
         /*
+        aud_audio_io: a device may spread its channels over several streams, e.g. an aggregate device over those of its parts. The
+        formats above are those of its first stream only. Asked for the device as it is, take the channels of all its streams.
+        */
+        if (pData->channelsIn == 0) {
+            ma_uint32 deviceChannels = 0;
+            AudioObjectPropertyAddress configAddress;
+            UInt32 configSize = 0;
+            AudioBufferList* pConfig = NULL;
+
+            configAddress.mSelector = kAudioDevicePropertyStreamConfiguration;
+            configAddress.mScope    = (deviceType == ma_device_type_playback) ? kAudioObjectPropertyScopeOutput : kAudioObjectPropertyScopeInput;
+            configAddress.mElement  = AUDIO_OBJECT_PROPERTY_ELEMENT;
+
+            if (((ma_AudioObjectGetPropertyDataSize_proc)pContext->coreaudio.AudioObjectGetPropertyDataSize)(deviceObjectID, &configAddress, 0, NULL, &configSize) == noErr && configSize > 0) {
+                pConfig = (AudioBufferList*)ma_malloc(configSize, &pContext->allocationCallbacks);
+            }
+            if (pConfig != NULL) {
+                if (((ma_AudioObjectGetPropertyData_proc)pContext->coreaudio.AudioObjectGetPropertyData)(deviceObjectID, &configAddress, 0, NULL, &configSize, pConfig) == noErr) {
+                    UInt32 iBuffer;
+                    for (iBuffer = 0; iBuffer < pConfig->mNumberBuffers; ++iBuffer) {
+                        deviceChannels += pConfig->mBuffers[iBuffer].mNumberChannels;
+                    }
+                }
+                ma_free(pConfig, &pContext->allocationCallbacks);
+            }
+
+            if (deviceChannels > bestFormat.mChannelsPerFrame && bestFormat.mChannelsPerFrame > 0) {
+                if ((bestFormat.mFormatFlags & kAudioFormatFlagIsNonInterleaved) == 0) {
+                    bestFormat.mBytesPerFrame  = bestFormat.mBytesPerFrame / bestFormat.mChannelsPerFrame * deviceChannels;
+                    bestFormat.mBytesPerPacket = bestFormat.mBytesPerFrame * bestFormat.mFramesPerPacket;
+                }
+                bestFormat.mChannelsPerFrame = deviceChannels;
+            }
+        }
+
+        /*
         Technical Note TN2091: Device input using the HAL Output Audio Unit
             https://developer.apple.com/library/archive/technotes/tn2091/_index.html
 

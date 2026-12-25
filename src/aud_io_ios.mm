@@ -573,6 +573,8 @@ class IosBackend : public Backend {
     now.rate = session.sampleRate;
     now.outputs = uint32_t(session.outputNumberOfChannels);
     now.inputs = uint32_t(session.inputNumberOfChannels);
+    now.mostOutputs = uint32_t(session.maximumOutputNumberOfChannels);
+    now.mostInputs = uint32_t(session.maximumInputNumberOfChannels);
     now.output = currentPort(true);
     now.input = currentPort(false);
     {

@@ -253,22 +253,38 @@ external int aud_io_stream_reset_counters(ffi.Pointer<AudIoStream> stream);
 /// closes the device and opens the chosen ones; the stream keeps its clock,
 /// which jumps by the gap, and reports AUD_IO_NOTIFY_RECOVERED or
 /// AUD_IO_NOTIFY_FORMAT_CHANGED as after a loss, also when the devices are the
-/// ones it has. A stopped stream reopens and stays stopped. Of several calls
-/// in a row the last one holds. AUD_IO_ERROR_NO_DEVICE for a device that is
+/// ones it has. A stopped stream reopens and stays stopped. While the system
+/// holds the audio it reports AUD_IO_NOTIFY_INTERRUPTED once more and opens
+/// the devices when the interruption ends. Of several calls in a row the last
+/// one holds.
+///
+/// `output_routes` and `input_routes` replace the routes of a direction
+/// together with its device, as aud_io_stream_set_map does; NULL keeps them.
+///
+/// AUD_IO_ERROR_NO_DEVICE for a device that is
 /// not there - on iOS for any output but the current one, which the system
 /// routes -, AUD_ERROR_INVALID_ARGUMENT for one of a direction the stream
-/// lacks; the stream plays on then.
+/// lacks and for routes aud_io_stream_set_map refuses; the stream plays on as
+/// it was then.
 @ffi.Native<
   ffi.Int32 Function(
     ffi.Pointer<AudIoStream>,
     ffi.Pointer<ffi.Char>,
     ffi.Pointer<ffi.Char>,
+    ffi.Pointer<AudIoChannelRoute>,
+    ffi.Uint32,
+    ffi.Pointer<AudIoChannelRoute>,
+    ffi.Uint32,
   )
 >()
 external int aud_io_stream_set_devices(
   ffi.Pointer<AudIoStream> stream,
   ffi.Pointer<ffi.Char> output_device_id,
   ffi.Pointer<ffi.Char> input_device_id,
+  ffi.Pointer<AudIoChannelRoute> output_routes,
+  int num_output_routes,
+  ffi.Pointer<AudIoChannelRoute> input_routes,
+  int num_input_routes,
 );
 
 /// [control] Replaces the routes of `direction`, AUD_IO_OUTPUT or

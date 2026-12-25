@@ -26,6 +26,8 @@ found in the LICENSE file in the root of this package.
 
 - On macOS and Windows a device of more than two channels is opened whole, up to
   32, and the stream counts the channels itself. miniaudio then converts none.
+- miniaudio knew the first stream of a macOS device only: of two interfaces in an
+  aggregate device it opened one. The vendored copy now takes all streams.
 - iOS and Android are asked for the channels a map needs, and for no more than
   two without one: a wider request can cost the low latency path.
 - The format reports the channels of the device beside those of the stream.
@@ -60,7 +62,7 @@ sequenceDiagram
 
 ## Proof
 
-- 101 native tests under ASan/UBSan, ThreadSanitizer and RealtimeSanitizer, on a
+- 104 native tests under ASan/UBSan, ThreadSanitizer and RealtimeSanitizer, on a
   null device with an interface of eight channels that comes and goes.
 - On a MacBook Pro the integration test changed between the speakers and an
   aggregate device within about 70 ms and fell back within about 150 ms when the
@@ -71,4 +73,6 @@ sequenceDiagram
 - No interface of more than two channels was heard yet, on no platform.
 - iOS, Android and Windows: the change and the map are untested on devices; the
   Windows code was not compiled on the Mac this was written on.
+- An aggregate device of two interfaces: the change in miniaudio ran with a
+  channel count claimed on the speakers, not on such a device.
 - Two devices with a clock each need an aggregate device of the system.

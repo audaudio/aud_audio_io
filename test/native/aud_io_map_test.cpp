@@ -9,10 +9,12 @@
 // a step. On the null backend with the manual clock.
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <thread>
 #include <vector>
 
 #include "aud_audio_io.h"
@@ -360,7 +362,7 @@ AUD_TEST(map_a_device_with_other_channels_is_no_new_format) {
   Rig rig(8, {2, 2}, {{0, 0, 0}, {0, 1, 1}, {1, 0, 4}, {1, 1, 5}});
   rig.process(64);
   const uint32_t generation = rig.format.generation;
-  AUD_CHECK(aud_io_stream_set_devices(rig.stream, nullptr, nullptr) == AUD_OK);
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, nullptr, nullptr, nullptr, 0, nullptr, 0) == AUD_OK);
   const int64_t deadline = aud_clock_now_ns() + 2'000'000'000;
   do {
     rig.read();
@@ -467,6 +469,44 @@ AUD_TEST(map_wrong_buses_are_refused) {
   aud_io_session_destroy(session);
 }
 
+// Routes that come with the devices take over with them: the stream opens
+// once. Wrong ones change nothing.
+AUD_TEST(map_routes_change_together_with_the_devices) {
+  Rig rig(4, {2}, {{0, 0, 0}, {0, 1, 1}});
+  AUD_CHECK(aud_io_null_inject(rig.session, AUD_IO_FAULT_HOT_PLUG, 8) ==
+            AUD_OK);
+  const Routes wrong = {{1, 0, 0}};
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:2", nullptr,
+                                      wrong.data(), 1, nullptr, 0) ==
+            AUD_ERROR_INVALID_ARGUMENT);
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:2", nullptr,
+                                      nullptr, 0, wrong.data(), 1) ==
+            AUD_ERROR_INVALID_ARGUMENT);
+  const Routes far = {{0, 0, 6}, {0, 1, 7}};
+  AUD_CHECK(aud_io_stream_set_devices(rig.stream, "null:usb:2", nullptr,
+                                      far.data(), 2, nullptr, 0) == AUD_OK);
+  AudIoCounters counters{};
+  counters.struct_size = sizeof(AudIoCounters);
+  for (int i = 0; i < 3000 && counters.recoveries == 0; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    AUD_CHECK(aud_io_stream_counters(rig.stream, &counters) == AUD_OK);
+  }
+  rig.read();
+  AUD_CHECK(rig.format.device_output_channels == 8);
+  // Clean, without a fade: no block played with the old routes here.
+  const std::vector<float> output = rig.process(100);
+  bool only = true;
+  bool sounds = false;
+  for (size_t i = 0; i < output.size(); ++i) {
+    if (i % 8 < 6) only = only && output[i] == 0.0f;
+    else sounds = sounds || output[i] != 0.0f;
+  }
+  AUD_CHECK(only);
+  AUD_CHECK(sounds);
+  AUD_CHECK(aud_io_stream_counters(rig.stream, &counters) == AUD_OK);
+  AUD_CHECK(counters.recoveries == 1);
+}
+
 // The map changes from the control thread while the device thread plays.
 AUD_TEST(map_a_change_while_the_device_thread_plays) {
   AudIoSessionConfig session_config{};
@@ -495,7 +535,7 @@ AUD_TEST(map_a_change_while_the_device_thread_plays) {
               AUD_OK);
     if (i % 50 == 0) {
       AUD_CHECK(aud_io_stream_set_devices(
-                    stream, i % 100 == 0 ? nullptr : "null:usb:1", nullptr) ==
+                    stream, i % 100 == 0 ? nullptr : "null:usb:1", nullptr, nullptr, 0, nullptr, 0) ==
                 AUD_OK);
     }
     i += 1;

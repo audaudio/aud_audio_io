@@ -10,6 +10,7 @@
 - Ask iOS and Android for the channels a map needs
 - Test the change of devices on a real Mac
 - Document the choice of devices and the maps
+- Open every stream of a macOS device, move routes with it
 
 ## 1.1.0 - 2026-12-25
 

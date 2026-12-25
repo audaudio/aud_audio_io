@@ -151,6 +151,30 @@ AUD_TEST(ios_a_stream_that_follows_the_hardware_reopens_for_a_new_format) {
   AUD_CHECK(ios::lossOf(why, wide, fixed, whole) == AUD_IO_REASON_NONE);
 }
 
+// The session keeps two channels on a wider device that came: a stream whose
+// routes need more reopens to ask for them, one that needs no more stays.
+AUD_TEST(ios_a_wider_device_that_came_opens_for_the_routes_that_need_it) {
+  aud_io::DeviceRequest request = anyDevice(AUD_IO_DUPLEX);
+  const aud_io::DeviceFormat format = deviceOn("speaker", "built-in-mic");
+  ios::Route usb = routeOn("usb", "built-in-mic");
+  usb.mostOutputs = 4;
+  usb.mostInputs = 1;
+  const uint32_t added = AUD_IO_REASON_DEVICE_ADDED;
+  AUD_CHECK(ios::lossOf(added, usb, request, format) == AUD_IO_REASON_NONE);
+  request.outputReach = 2;
+  AUD_CHECK(ios::lossOf(added, usb, request, format) == AUD_IO_REASON_NONE);
+  request.outputReach = 4;
+  AUD_CHECK(ios::lossOf(added, usb, request, format) == added);
+  // The route changes again when the session grants them: no second time.
+  AUD_CHECK(ios::lossOf(AUD_IO_REASON_ROUTE_OVERRIDE, usb, request, format) ==
+            AUD_IO_REASON_NONE);
+  usb.mostOutputs = 2;
+  AUD_CHECK(ios::lossOf(added, usb, request, format) == AUD_IO_REASON_NONE);
+  usb.mostInputs = 4;
+  request.inputReach = 4;
+  AUD_CHECK(ios::lossOf(added, usb, request, format) == added);
+}
+
 // The session prefers the most channels a stream asked for, within those of
 // the route, and is left alone as long as nobody needs more than two.
 AUD_TEST(ios_the_session_prefers_the_channels_of_the_widest_stream) {

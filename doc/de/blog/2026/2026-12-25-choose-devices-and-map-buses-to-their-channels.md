@@ -26,6 +26,9 @@ found in the LICENSE file in the root of this package.
 
 - Auf macOS und Windows wird ein Gerät mit mehr als zwei Kanälen ganz geöffnet,
   bis 32, und der Stream zählt die Kanäle selbst. miniaudio wandelt dann keine.
+- miniaudio kannte nur den ersten Stream eines macOS-Geräts: Von zwei Interfaces
+  in einem Aggregate-Gerät öffnete es eines. Die eingebundene Kopie nimmt nun
+  alle Streams.
 - iOS und Android werden um die Kanäle gebeten, die eine Map braucht, ohne Map um
   höchstens zwei: Mehr zu verlangen kann den Weg mit niedriger Latenz kosten.
 - Das Format nennt die Kanäle des Geräts neben denen des Streams.
@@ -61,7 +64,7 @@ sequenceDiagram
 
 ## Nachweis
 
-- 101 native Tests unter ASan/UBSan, ThreadSanitizer und RealtimeSanitizer, auf
+- 104 native Tests unter ASan/UBSan, ThreadSanitizer und RealtimeSanitizer, auf
   einem Null-Gerät mit einem Interface von acht Kanälen, das kommt und geht.
 - Auf einem MacBook Pro wechselte der Integrationstest in etwa 70 ms zwischen den
   Lautsprechern und einem Aggregate-Gerät und wich in etwa 150 ms aus, als dieses
@@ -73,4 +76,6 @@ sequenceDiagram
   gehört.
 - iOS, Android und Windows: Wechsel und Map sind auf Geräten ungetestet; der
   Windows-Code wurde auf dem Mac, auf dem er entstand, nicht kompiliert.
+- Ein Aggregate-Gerät aus zwei Interfaces: Die Änderung in miniaudio lief mit
+  einer behaupteten Kanalzahl auf den Lautsprechern, nicht auf so einem Gerät.
 - Zwei Geräte mit je eigener Uhr brauchen ein Aggregate-Gerät des Systems.
