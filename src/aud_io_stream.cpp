@@ -171,8 +171,10 @@ struct Realtime {
   void* user = nullptr;
   double sampleRate = 0;
   uint32_t maxFrames = 0;
-  uint32_t outputChannels = 0;
+  uint32_t outputChannels = 0;  // of the bus
   uint32_t inputChannels = 0;
+  uint32_t deviceOutputs = 0;  // of a frame in the callback
+  uint32_t deviceInputs = 0;
   std::vector<float> outputPlanes;
   std::vector<float> inputPlanes;
   std::vector<float*> outputPointers;
@@ -325,8 +327,8 @@ AudIoNotification streamNotification(AudIoStream* stream, uint32_t type,
   AudIoNotification notification = makeNotification(type, stream->id, reason);
   notification.generation = stream->generation.load(std::memory_order_relaxed);
   notification.sample_rate = stream->format.sampleRate;
-  notification.output_channels = stream->format.outputChannels;
-  notification.input_channels = stream->format.inputChannels;
+  notification.output_channels = stream->rt.outputChannels;
+  notification.input_channels = stream->rt.inputChannels;
   return notification;
 }
 
@@ -378,23 +380,36 @@ void clearBus(const std::vector<float*>& channels,
   }
 }
 
-// Copies `frames` interleaved frames into the planes of `channels`.
-void deinterleave(const float* interleaved, const std::vector<float*>& channels,
+// Copies `frames` interleaved frames of `stride` device channels into the
+// planes of `channels`, each from the device channel of its number; one the
+// device does not have is silent.
+void deinterleave(const float* interleaved, size_t stride,
+                  const std::vector<float*>& channels,
                   uint32_t frames) AUD_NONBLOCKING {
-  const size_t stride = channels.size();
-  for (size_t c = 0; c < stride; ++c) {
+  for (size_t c = 0; c < channels.size(); ++c) {
     float* plane = channels[c];
+    if (c >= stride) {
+      std::memset(plane, 0, sizeof(float) * frames);
+      continue;
+    }
     for (uint32_t f = 0; f < frames; ++f) plane[f] = interleaved[f * stride + c];
   }
 }
 
-// Copies `frames` frames of the planes of `channels` into interleaved
-// memory.
+// Copies `frames` frames of the planes of `channels` into interleaved memory
+// of `stride` device channels, each to the device channel of its number; a
+// single channel plays on the first two. A device channel without a plane is
+// silent, a plane without a device channel is left out.
 void interleave(const std::vector<float*>& channels, float* interleaved,
-                uint32_t frames) AUD_NONBLOCKING {
-  const size_t stride = channels.size();
+                size_t stride, uint32_t frames) AUD_NONBLOCKING {
   for (size_t c = 0; c < stride; ++c) {
-    const float* plane = channels[c];
+    const float* plane = c < channels.size() ? channels[c]
+                         : c == 1 && channels.size() == 1 ? channels[0]
+                                                          : nullptr;
+    if (plane == nullptr) {
+      for (uint32_t f = 0; f < frames; ++f) interleaved[f * stride + c] = 0;
+      continue;
+    }
     for (uint32_t f = 0; f < frames; ++f) interleaved[f * stride + c] = plane[f];
   }
 }
@@ -518,7 +533,7 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
   // After a change of the format the renderer waits for its prepare.
   if (stream->acknowledged.load(std::memory_order_acquire) !=
       stream->generation.load(std::memory_order_acquire)) {
-    silence(output, frames, rt.outputChannels);
+    silence(output, frames, rt.deviceOutputs);
     bump(counters.held, uint64_t{1});
     streamTime.frames = frames;
     streamTime.sample_position = rt.position;
@@ -532,7 +547,7 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
     while (done < frames) {
       const uint32_t block = std::min(rt.maxFrames, frames - done);
       if (numInputBuses > 0 && input != nullptr) {
-        deinterleave(input + size_t{done} * rt.inputChannels,
+        deinterleave(input + size_t{done} * rt.deviceInputs, rt.deviceInputs,
                      rt.inputPointers, block);
       } else if (numInputBuses > 0) {
         clearBus(rt.inputPointers, block);
@@ -568,7 +583,8 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
       }
       if (output != nullptr && numOutputBuses > 0) {
         interleave(rt.outputPointers,
-                   output + size_t{done} * rt.outputChannels, block);
+                   output + size_t{done} * rt.deviceOutputs, rt.deviceOutputs,
+                   block);
       }
       stream->lastTime.store(streamTime);
       rt.position += block;
@@ -589,10 +605,18 @@ namespace {
 void prepareRealtime(AudIoStream* stream, const DeviceFormat& format) {
   Realtime& rt = stream->rt;
   rt.sampleRate = format.sampleRate;
-  rt.outputChannels =
+  rt.deviceOutputs =
       (stream->direction & AUD_IO_OUTPUT) != 0 ? format.outputChannels : 0;
-  rt.inputChannels =
+  rt.deviceInputs =
       (stream->direction & AUD_IO_INPUT) != 0 ? format.inputChannels : 0;
+  rt.outputChannels =
+      rt.deviceOutputs > 0
+          ? busChannels(stream->request.outputChannels, rt.deviceOutputs)
+          : 0;
+  rt.inputChannels =
+      rt.deviceInputs > 0
+          ? busChannels(stream->request.inputChannels, rt.deviceInputs)
+          : 0;
   rt.outputPlanes.assign(size_t{rt.outputChannels} * rt.maxFrames, 0.0f);
   rt.inputPlanes.assign(size_t{rt.inputChannels} * rt.maxFrames, 0.0f);
   rt.outputPointers.resize(rt.outputChannels);
@@ -627,12 +651,16 @@ int32_t openDevice(AudIoStream* stream, bool fallBack, bool* changed) {
   }
   if (device == nullptr) return result < 0 ? result : AUD_IO_ERROR_DEVICE;
   const DeviceFormat& format = device->format();
+  const uint32_t outputsBefore = stream->rt.outputChannels;
+  const uint32_t inputsBefore = stream->rt.inputChannels;
+  prepareRealtime(stream, format);
+  // The render function sees the rate and its buses: a device with more or
+  // fewer channels under the same bus is no new format.
   const bool differs =
       stream->opened && (format.sampleRate != stream->format.sampleRate ||
-                         format.outputChannels != stream->format.outputChannels ||
-                         format.inputChannels != stream->format.inputChannels);
+                         stream->rt.outputChannels != outputsBefore ||
+                         stream->rt.inputChannels != inputsBefore);
   if (changed != nullptr) *changed = differs;
-  prepareRealtime(stream, format);
   stream->format = format;
   stream->device = std::move(device);
   stream->opened = true;
@@ -1250,8 +1278,11 @@ AUD_EXPORT int32_t aud_io_stream_id(AudIoStream* stream) {
 
 AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
                                         AudIoStreamFormat* out) {
-  if (stream == nullptr || out == nullptr ||
-      out->struct_size < sizeof(AudIoStreamFormat)) {
+  // The format of API 4 ends before the channels of the device (API 5); a
+  // caller of API 4 still gets it.
+  constexpr size_t kApi4Size =
+      offsetof(AudIoStreamFormat, device_output_channels);
+  if (stream == nullptr || out == nullptr || out->struct_size < kApi4Size) {
     return AUD_ERROR_INVALID_ARGUMENT;
   }
   std::lock_guard<std::mutex> control(stream->control);
@@ -1273,6 +1304,9 @@ AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
   aud_io::copyString(out->input_device_id, sizeof(out->input_device_id),
                      format.inputId);
   aud_io::copyString(out->backend, sizeof(out->backend), format.backend);
+  if (out->struct_size < sizeof(AudIoStreamFormat)) return AUD_OK;
+  out->device_output_channels = stream->rt.deviceOutputs;
+  out->device_input_channels = stream->rt.deviceInputs;
   return AUD_OK;
 }
 

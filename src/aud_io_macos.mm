@@ -762,14 +762,10 @@ int32_t MacDevice::open(ma_context* context, AudioObjectID output,
   }
   config.playback.format = ma_format_f32;
   config.playback.channels =
-      request_.outputChannels > 0
-          ? request_.outputChannels
-          : std::min(channelsOf(output, true), kDefaultChannels);
+      askedChannels(request_.outputChannels, channelsOf(output, true));
   config.capture.format = ma_format_f32;
   config.capture.channels =
-      request_.inputChannels > 0
-          ? request_.inputChannels
-          : std::max(1u, std::min(channelsOf(input, false), kDefaultChannels));
+      askedChannels(request_.inputChannels, channelsOf(input, false));
   // The device's own rate unless the stream asks for one; miniaudio
   // converts then, it never changes the device's rate. The rates of both
   // devices tell later whether their own rate changed (hal::lossOf).

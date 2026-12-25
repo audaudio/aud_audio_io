@@ -195,14 +195,9 @@ class NullBackend : public Backend {
     }
     format.sampleRate = request.sampleRate > 0 ? request.sampleRate : rate_;
     format.outputChannels =
-        !output ? 0
-        : request.outputChannels > 0
-            ? request.outputChannels
-            : std::min(outputMax, kDefaultChannels);
+        output ? openedChannels(request.outputChannels, outputMax) : 0;
     format.inputChannels =
-        !input ? 0
-        : request.inputChannels > 0 ? request.inputChannels
-                                    : std::min(inputMax, kDefaultChannels);
+        input ? openedChannels(request.inputChannels, inputMax) : 0;
     format.bufferFrames =
         request.bufferFrames > 0 ? request.bufferFrames : kDefaultBufferFrames;
     format.burstFrames = format.bufferFrames;

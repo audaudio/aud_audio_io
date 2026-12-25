@@ -211,7 +211,8 @@ class AudIoStreamFfi implements AudIoStream {
   // ...........................................................................
   /// Runs one callback of a null device with the manual clock: [frames]
   /// frames at [hostTimeNs] with the interleaved [input], or the loop of
-  /// the null device without one; returns the interleaved output.
+  /// the null device without one; returns the interleaved output, both with
+  /// the channels of the device.
   @override
   Float32List debugProcess({
     required int frames,
@@ -219,7 +220,7 @@ class AudIoStreamFfi implements AudIoStream {
     Float32List? input,
   }) {
     _checkOpen();
-    final channels = format.outputChannels;
+    final channels = format.deviceOutputChannels;
     final output = calloc<Float>(frames * channels + 1);
     final nativeInput = input == null
         ? nullptr

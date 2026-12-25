@@ -29,6 +29,8 @@ class AudIoStreamFormat {
     required this.outputDeviceId,
     required this.inputDeviceId,
     required this.backend,
+    this.deviceOutputChannels = 0,
+    this.deviceInputChannels = 0,
   });
 
   // ...........................................................................
@@ -38,10 +40,10 @@ class AudIoStreamFormat {
   /// The rate the render function runs at.
   final double sampleRate;
 
-  /// The output channels; 0 for an input stream.
+  /// The output channels of the render function; 0 for an input stream.
   final int outputChannels;
 
-  /// The input channels; 0 for an output stream.
+  /// The input channels of the render function; 0 for an output stream.
   final int inputChannels;
 
   /// The largest block the render function receives.
@@ -73,6 +75,15 @@ class AudIoStreamFormat {
 
   /// The backend, e.g. `oboe/aaudio` or `null`.
   final String backend;
+
+  /// The output channels of the device as it was opened, all of a device
+  /// with more than two: channel n of the stream plays on channel n of the
+  /// device. 0 for an input stream.
+  final int deviceOutputChannels;
+
+  /// The input channels of the device as it was opened, all of a device with
+  /// more than two; 0 for an output stream.
+  final int deviceInputChannels;
 
   /// The device buffer as a duration.
   Duration get bufferDuration => Duration(

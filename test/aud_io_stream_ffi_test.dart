@@ -109,6 +109,31 @@ void main() {
       expect(output, input);
     });
 
+    test('a wide device is opened whole under a bus of two', () {
+      session.inject(AudIoFault.hotPlug, 8);
+      final stream = session.open(
+        const AudIoStreamConfig(outputDeviceId: 'null:usb:1'),
+        render: AudIoStreamFfi.sineRender,
+      );
+      expect(stream.format.outputChannels, 2);
+      expect(stream.format.deviceOutputChannels, 8);
+      expect(stream.format.deviceInputChannels, 0);
+      stream.start();
+      final output = stream.debugProcess(
+        frames: 480,
+        hostTimeNs: AudClock.nowNs(),
+      );
+      expect(output.length, 480 * 8);
+      Float32List channel(int c) => Float32List.fromList([
+        for (var f = 0; f < 480; f++) output[f * 8 + c],
+      ]);
+      expect(peak(channel(0)), closeTo(0.1, 0.001));
+      expect(peak(channel(1)), closeTo(0.1, 0.001));
+      for (var c = 2; c < 8; c++) {
+        expect(peak(channel(c)), 0);
+      }
+    });
+
     test('an input stream has no output', () {
       final stream = session.open(
         const AudIoStreamConfig(direction: AudIoDirection.input),

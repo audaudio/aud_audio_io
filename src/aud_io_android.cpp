@@ -495,6 +495,21 @@ class AndroidDevice : public Device {
   }
 
  private:
+  // The mask of an output of `channels` channels, unspecified for a count
+  // without a common layout.
+  static oboe::ChannelMask maskOf(uint32_t channels) {
+    switch (channels) {
+      case 4:
+        return oboe::ChannelMask::Quad;
+      case 6:
+        return oboe::ChannelMask::CM5Point1;
+      case 8:
+        return oboe::ChannelMask::CM7Point1;
+      default:
+        return oboe::ChannelMask::Unspecified;
+    }
+  }
+
   int32_t openStream(oboe::Direction direction, const std::string& id,
                      uint32_t channels, double sampleRate,
                      std::shared_ptr<oboe::AudioStream>* out) {
@@ -513,6 +528,12 @@ class AndroidDevice : public Device {
           ->setChannelConversionAllowed(true)
           ->setChannelCount(channelCount)
           ->setErrorCallback(callbacks_);
+      // From Android 12L on the mask names the speakers of an output with
+      // more than two channels; it takes the place of the count.
+      const oboe::ChannelMask mask = output && oboe::getSdkVersion() >= 32
+                                         ? maskOf(channels)
+                                         : oboe::ChannelMask::Unspecified;
+      if (mask != oboe::ChannelMask::Unspecified) builder.setChannelMask(mask);
       if (output) {
         builder.setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Music);

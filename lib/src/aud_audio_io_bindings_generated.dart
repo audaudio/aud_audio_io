@@ -271,7 +271,7 @@ external int aud_io_thru_render(
   ffi.Pointer<core.AudRenderRequest> request,
 );
 
-const int AUD_IO_API_VERSION = 4;
+const int AUD_IO_API_VERSION = 5;
 
 const int AUD_IO_BACKEND_NULL = 1;
 
@@ -875,11 +875,13 @@ final class AudIoStreamConfig extends ffi.Struct {
   /// NULL or "": the default input
   external ffi.Pointer<ffi.Char> input_device_id;
 
-  /// 0: the route's channels, at most 2
+  /// The channels of the render function's bus; 0: the route's, at most 2. A
+  /// channel plays on and records from the device channel of its number:
+  /// beyond those of the device it is left out or silent. One output channel
+  /// plays on the first two.
   @ffi.Uint32()
   external int output_channels;
 
-  /// 0: the route's channels, at most 2
   @ffi.Uint32()
   external int input_channels;
 
@@ -1007,4 +1009,12 @@ final class AudIoStreamFormat extends ffi.Struct {
   /// e.g. "oboe/aaudio", "miniaudio/Core Audio", "null"
   @ffi.Array.multi([64])
   external ffi.Array<ffi.Char> backend;
+
+  /// The channels of the device as it was opened (API 5): all of a device
+  /// with more than two. A caller of API 4 ends the struct before them.
+  @ffi.Uint32()
+  external int device_output_channels;
+
+  @ffi.Uint32()
+  external int device_input_channels;
 }

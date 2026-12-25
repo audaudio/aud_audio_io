@@ -259,7 +259,9 @@ void main() {
         ..generation = 3
         ..performance_mode = bindings.AUD_IO_PERFORMANCE_LOW_LATENCY
         ..exclusive = 1
-        ..time_source = AUD_TIME_SOURCE_HARDWARE;
+        ..time_source = AUD_TIME_SOURCE_HARDWARE
+        ..device_output_channels = 8
+        ..device_input_channels = 6;
       AudIoNativeString.write(native.ref.output_device_id, 128, '3');
       AudIoNativeString.write(native.ref.input_device_id, 128, '4');
       AudIoNativeString.write(native.ref.backend, 64, 'oboe/aaudio');
@@ -278,6 +280,8 @@ void main() {
       expect(format.outputDeviceId, '3');
       expect(format.inputDeviceId, '4');
       expect(format.backend, 'oboe/aaudio');
+      expect(format.deviceOutputChannels, 8);
+      expect(format.deviceInputChannels, 6);
       expect(format.bufferDuration, const Duration(milliseconds: 4));
       expect(
         format.toString(),

@@ -184,8 +184,8 @@ AUD_TEST(wasapi_a_new_mix_rate_reopens_a_stream_that_follows_it) {
 }
 
 // New channels of the mix format reopen a stream that follows the
-// hardware's channels, up to the two a stream takes by default; one that
-// asked for its channels keeps them.
+// hardware's channels; one that asked for at most two keeps them on an
+// endpoint of one or two. An endpoint of more channels is open whole.
 AUD_TEST(wasapi_new_mix_channels_reopen_a_stream_that_follows_them) {
   const aud_io::DeviceFormat format = streamFormat(AUD_IO_DUPLEX);
   const aud_io::DeviceRequest follows = anyDevice(AUD_IO_DUPLEX);
@@ -193,8 +193,12 @@ AUD_TEST(wasapi_new_mix_channels_reopen_a_stream_that_follows_them) {
             AUD_IO_REASON_DEVICE_REMOVED);
   AUD_CHECK(wasapi::lossOf(active(48000, 1), false, 48000, follows, format) ==
             AUD_IO_REASON_DEVICE_REMOVED);
-  // Eight channels of an HDMI output still give two.
+  // Two channels of an HDMI output become eight, all of them open.
   AUD_CHECK(wasapi::lossOf(active(48000, 8), true, 48000, follows, format) ==
+            AUD_IO_REASON_DEVICE_REMOVED);
+  aud_io::DeviceFormat whole = format;
+  whole.outputChannels = 8;
+  AUD_CHECK(wasapi::lossOf(active(48000, 8), true, 48000, follows, whole) ==
             AUD_IO_REASON_NONE);
   aud_io::DeviceRequest fixed = anyDevice(AUD_IO_DUPLEX);
   fixed.outputChannels = 2;

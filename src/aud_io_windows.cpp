@@ -848,19 +848,17 @@ int32_t WinDevice::open(ma_context* context, const Endpoint* output,
     config.capture.pDeviceID = &inputId;
   }
   config.playback.format = ma_format_f32;
+  // An endpoint that does not tell its channels counts as one of two.
+  const auto channelsOf = [](const Endpoint* endpoint) {
+    return endpoint != nullptr && endpoint->state.channels > 0
+               ? endpoint->state.channels
+               : kDefaultChannels;
+  };
   config.playback.channels =
-      request_.outputChannels > 0
-          ? request_.outputChannels
-          : hasOutput && output->state.channels > 0
-              ? std::min(output->state.channels, kDefaultChannels)
-              : kDefaultChannels;
+      askedChannels(request_.outputChannels, channelsOf(output));
   config.capture.format = ma_format_f32;
   config.capture.channels =
-      request_.inputChannels > 0
-          ? request_.inputChannels
-          : hasInput && input->state.channels > 0
-              ? std::min(input->state.channels, kDefaultChannels)
-              : kDefaultChannels;
+      askedChannels(request_.inputChannels, channelsOf(input));
   // The rate of the mix format unless the stream asks for one; miniaudio
   // converts then, never Windows, which would rule out IAudioClient3. The
   // rates of both endpoints tell later whether their own rate changed

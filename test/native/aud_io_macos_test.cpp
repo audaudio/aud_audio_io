@@ -207,16 +207,19 @@ AUD_TEST(hal_a_device_that_went_away_is_removed) {
                         format) == AUD_IO_REASON_NONE);
 }
 
-// A stream that follows the hardware reopens for a new channel count, at
-// most two counting, as on iOS; one that asked for its channels keeps
-// them, miniaudio converts.
+// A stream that follows the hardware reopens for a new channel count, as on
+// iOS; one that asked for at most two channels keeps them on a device of one
+// or two, miniaudio converts. A device of more channels is open whole, so
+// every stream reopens when their number changes.
 AUD_TEST(hal_a_stream_that_follows_the_hardware_reopens_for_new_channels) {
   const aud_io::DeviceRequest follows = anyDevice(AUD_IO_DUPLEX);
   aud_io::DeviceFormat format = streamFormat(AUD_IO_DUPLEX);
   format.inputChannels = 1;  // a mono microphone
   const hal::DeviceUse both = useOf(AUD_IO_DUPLEX);
-  AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 6, 1), both,
+  AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 2, 1), both,
                         follows, format) == AUD_IO_REASON_NONE);
+  AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 6, 1), both,
+                        follows, format) == AUD_IO_REASON_DEVICE_REMOVED);
   AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 1, 1), both,
                         follows, format) == AUD_IO_REASON_DEVICE_REMOVED);
   AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 2, 2), both,
@@ -226,6 +229,11 @@ AUD_TEST(hal_a_stream_that_follows_the_hardware_reopens_for_new_channels) {
   fixed.inputChannels = 1;
   AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 1, 2), both,
                         fixed, format) == AUD_IO_REASON_NONE);
+  format.outputChannels = 8;  // the whole interface under a bus of two
+  AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 8, 1), both,
+                        fixed, format) == AUD_IO_REASON_NONE);
+  AUD_CHECK(hal::lossOf(hal::kStreamConfiguration, present(48000, 10, 1), both,
+                        fixed, format) == AUD_IO_REASON_DEVICE_REMOVED);
 }
 
 // Only the rate and the stream configuration weigh what they read: the

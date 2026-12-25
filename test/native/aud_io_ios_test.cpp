@@ -119,15 +119,14 @@ AUD_TEST(ios_a_stream_with_input_reopens_on_the_new_input) {
 }
 
 // A stream that follows the hardware reopens for a new rate or a new
-// channel count, at most two counting; one that asked for its rate and
-// channels keeps them, miniaudio converts.
+// channel count; one that asked for its rate and at most two channels keeps
+// them on a route of one or two, miniaudio converts. A route of more than
+// two channels opens whole, so every stream reopens on it.
 AUD_TEST(ios_a_stream_that_follows_the_hardware_reopens_for_a_new_format) {
   const aud_io::DeviceRequest follows = anyDevice(AUD_IO_DUPLEX);
   const aud_io::DeviceFormat format = deviceOn("speaker", "built-in-mic");
   const uint32_t why = AUD_IO_REASON_ROUTE_OVERRIDE;
   ios::Route same = routeOn("speaker", "built-in-mic");
-  AUD_CHECK(ios::lossOf(why, same, follows, format) == AUD_IO_REASON_NONE);
-  same.outputs = 6;
   AUD_CHECK(ios::lossOf(why, same, follows, format) == AUD_IO_REASON_NONE);
   const ios::Route rate = routeOn("speaker", "built-in-mic", 44100);
   ios::Route mono = routeOn("speaker", "built-in-mic");
@@ -142,6 +141,26 @@ AUD_TEST(ios_a_stream_that_follows_the_hardware_reopens_for_a_new_format) {
     AUD_CHECK(ios::lossOf(why, route, follows, format) == why);
     AUD_CHECK(ios::lossOf(why, route, fixed, format) == AUD_IO_REASON_NONE);
   }
+  ios::Route wide = routeOn("speaker", "built-in-mic");
+  wide.outputs = 6;
+  AUD_CHECK(ios::lossOf(why, wide, follows, format) == why);
+  AUD_CHECK(ios::lossOf(why, wide, fixed, format) == why);
+  aud_io::DeviceFormat whole = format;
+  whole.outputChannels = 6;
+  AUD_CHECK(ios::lossOf(why, wide, follows, whole) == AUD_IO_REASON_NONE);
+  AUD_CHECK(ios::lossOf(why, wide, fixed, whole) == AUD_IO_REASON_NONE);
+}
+
+// The session prefers the most channels a stream asked for, within those of
+// the route, and is left alone as long as nobody needs more than two.
+AUD_TEST(ios_the_session_prefers_the_channels_of_the_widest_stream) {
+  AUD_CHECK(ios::preferredChannels({0, 2, 1}, 8, false) == 0);
+  AUD_CHECK(ios::preferredChannels({}, 8, false) == 0);
+  AUD_CHECK(ios::preferredChannels({0, 6}, 8, false) == 6);
+  AUD_CHECK(ios::preferredChannels({32, 6}, 8, false) == 8);
+  AUD_CHECK(ios::preferredChannels({4}, 2, false) == 2);
+  // Back to two once the wide stream is gone.
+  AUD_CHECK(ios::preferredChannels({0}, 8, true) == 2);
 }
 
 // ############################################################################

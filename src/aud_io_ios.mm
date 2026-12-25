@@ -388,6 +388,7 @@ class IosBackend : public Backend {
     // The hardware's rate and channels are known once the session is
     // active; a stream that starts later activates it again.
     activate();
+    preferChannels(request);
     auto device = std::make_unique<IosDevice>(this, stream, request);
     *result = device->open(&context_);
     if (*result != AUD_OK) return nullptr;
@@ -460,6 +461,41 @@ class IosBackend : public Backend {
       }
     }
     return false;
+  }
+
+  // [control] Prefers as many channels as the open streams and `opening`
+  // ask for; the active session tells how many the route has. A wider
+  // session opens every stream with more channels, each stays at its number.
+  void preferChannels(const DeviceRequest& opening) {
+    std::vector<uint32_t> outputs;
+    std::vector<uint32_t> inputs;
+    const auto add = [&](const DeviceRequest& request) {
+      if ((request.direction & AUD_IO_OUTPUT) != 0) {
+        outputs.push_back(request.outputChannels);
+      }
+      if ((request.direction & AUD_IO_INPUT) != 0) {
+        inputs.push_back(request.inputChannels);
+      }
+    };
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      for (const IosDevice* device : devices_) add(device->request());
+    }
+    add(opening);
+    AVAudioSession* session = [AVAudioSession sharedInstance];
+    const uint32_t output = ios::preferredChannels(
+        outputs, uint32_t(session.maximumOutputNumberOfChannels),
+        outputsRaised_);
+    if (output > 0) {
+      [session setPreferredOutputNumberOfChannels:output error:nil];
+      outputsRaised_ = output > kDefaultChannels;
+    }
+    const uint32_t input = ios::preferredChannels(
+        inputs, uint32_t(session.maximumInputNumberOfChannels), inputsRaised_);
+    if (input > 0) {
+      [session setPreferredInputNumberOfChannels:input error:nil];
+      inputsRaised_ = input > kDefaultChannels;
+    }
   }
 
   // Observes the session and the app; the blocks run on the threads the
@@ -586,6 +622,9 @@ class IosBackend : public Backend {
   std::vector<id> observers_;
   std::mutex mutex_;
   std::vector<IosDevice*> devices_;
+  // Whether the session prefers more than two channels; [control] only.
+  bool outputsRaised_ = false;
+  bool inputsRaised_ = false;
 };
 
 IosDevice::~IosDevice() {
@@ -602,17 +641,11 @@ int32_t IosDevice::open(ma_context* context) {
       : output        ? ma_device_type_playback
                       : ma_device_type_capture);
   config.playback.format = ma_format_f32;
-  config.playback.channels =
-      request_.outputChannels > 0
-          ? request_.outputChannels
-          : std::min(uint32_t(session.outputNumberOfChannels),
-                     kDefaultChannels);
+  config.playback.channels = askedChannels(
+      request_.outputChannels, uint32_t(session.outputNumberOfChannels));
   config.capture.format = ma_format_f32;
-  config.capture.channels =
-      request_.inputChannels > 0
-          ? request_.inputChannels
-          : std::max(1u, std::min(uint32_t(session.inputNumberOfChannels),
-                                  kDefaultChannels));
+  config.capture.channels = askedChannels(
+      request_.inputChannels, uint32_t(session.inputNumberOfChannels));
   // miniaudio asks the session for the rate it is given, 0 included; the
   // device's rate is the session's current one.
   const double hardware = session.sampleRate > 0 ? session.sampleRate

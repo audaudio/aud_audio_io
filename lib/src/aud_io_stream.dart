@@ -77,7 +77,8 @@ abstract interface class AudIoStream {
 
   /// Runs one callback of a null device with the manual clock: [frames]
   /// frames at [hostTimeNs] with the interleaved [input], or the loop of
-  /// the null device without one; returns the interleaved output.
+  /// the null device without one; returns the interleaved output, both with
+  /// the channels of the device.
   Float32List debugProcess({
     required int frames,
     required int hostTimeNs,

@@ -56,7 +56,7 @@ extern "C" {
 
 // The version of this API; it moves with every change of a struct or a
 // function below.
-#define AUD_IO_API_VERSION 4
+#define AUD_IO_API_VERSION 5
 
 // Capacities of the fixed strings and lists of the structs below.
 #define AUD_IO_MAX_ID 128
@@ -196,8 +196,12 @@ typedef struct AudIoStreamConfig {
   uint32_t direction;  // AUD_IO_OUTPUT, AUD_IO_INPUT or AUD_IO_DUPLEX
   const char* output_device_id;  // NULL or "": the default output
   const char* input_device_id;   // NULL or "": the default input
-  uint32_t output_channels;  // 0: the route's channels, at most 2
-  uint32_t input_channels;   // 0: the route's channels, at most 2
+  // The channels of the render function's bus; 0: the route's, at most 2. A
+  // channel plays on and records from the device channel of its number:
+  // beyond those of the device it is left out or silent. One output channel
+  // plays on the first two.
+  uint32_t output_channels;
+  uint32_t input_channels;
   // 0: the device's rate, followed across route changes; a fixed rate is
   // converted by the backend when the device runs at another one.
   double sample_rate;
@@ -244,6 +248,10 @@ typedef struct AudIoStreamFormat {
   char output_device_id[AUD_IO_MAX_ID];
   char input_device_id[AUD_IO_MAX_ID];
   char backend[64];  // e.g. "oboe/aaudio", "miniaudio/Core Audio", "null"
+  // The channels of the device as it was opened (API 5): all of a device
+  // with more than two. A caller of API 4 ends the struct before them.
+  uint32_t device_output_channels;
+  uint32_t device_input_channels;
 } AudIoStreamFormat;
 
 // Where the audio thread of a stream runs (io-003, ticket 30).

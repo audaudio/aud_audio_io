@@ -45,7 +45,6 @@ namespace {
 
 constexpr double kRate = 48000;
 constexpr uint32_t kBuffer = 256;  // the null device's default buffer
-constexpr int64_t kNsPerFrame = 20833;  // at 48 kHz, rounded down
 
 int64_t now() { return aud_clock_now_ns(); }
 

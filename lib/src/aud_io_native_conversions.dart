@@ -52,6 +52,8 @@ extension AudNativeIoStreamFormatToDart on bindings.AudIoStreamFormat {
       bindings.AUD_IO_MAX_ID,
     ),
     backend: AudIoNativeString.read(backend, 64),
+    deviceOutputChannels: device_output_channels,
+    deviceInputChannels: device_input_channels,
   );
 }
 

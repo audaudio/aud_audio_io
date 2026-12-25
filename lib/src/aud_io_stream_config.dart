@@ -15,8 +15,10 @@ class AudIoStreamConfig {
   /// - [direction] output, input or duplex
   /// - [outputDeviceId] the output; null: the default output
   /// - [inputDeviceId] the input; null: the default input
-  /// - [outputChannels] 0: the route's channels, at most 2
-  /// - [inputChannels] 0: the route's channels, at most 2
+  /// - [outputChannels] the channels of the output, each plays on the device
+  ///   channel of its number; 0: the route's channels, at most 2
+  /// - [inputChannels] the channels of the input, each records the device
+  ///   channel of its number; 0: the route's channels, at most 2
   /// - [sampleRate] 0: the device's rate, followed across route changes; a
   ///   fixed rate is converted by the backend
   /// - [bufferFrames] the device buffer; 0: the low-latency default
