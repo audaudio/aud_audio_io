@@ -9,6 +9,7 @@
 - Map several buses to the channels of a device
 - Ask iOS and Android for the channels a map needs
 - Test the change of devices on a real Mac
+- Document the choice of devices and the maps
 
 ## 1.1.0 - 2026-12-25
 
