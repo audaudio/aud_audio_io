@@ -146,6 +146,10 @@ devices.
   render function - the stream plays silence - until the client
   acknowledges the format; a render function that follows the format on
   its own, like those of the package, opts out with `followFormat`.
+- `startPosition` starts the clock of a stream at a given sample position, for a
+  stream that takes the place of another.
+- On iOS the category and the mode of the session follow the open streams: play
+  and record while one has an input, playback once the last one closed.
 - The audio thread posts notifications into a lock-free queue; a
   notification thread wakes the Dart listener.
 - On macOS and Windows the backend lists the devices of the platform -

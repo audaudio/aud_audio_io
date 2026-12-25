@@ -153,6 +153,12 @@ Geräten.
   bis der Client das Format bestätigt; eine Render-Funktion, die dem
   Format selbst folgt, wie die des Pakets, verzichtet mit
   `followFormat` darauf.
+- `startPosition` lässt die Uhr eines Streams an einer gegebenen
+  Sample-Position beginnen, für einen Stream, der den Platz eines anderen
+  einnimmt.
+- Unter iOS folgen Kategorie und Modus der Session den offenen Streams:
+  Wiedergabe und Aufnahme, solange einer einen Eingang hat, Wiedergabe, sobald
+  der letzte schloss.
 - Der Audio-Thread legt Benachrichtigungen in eine lock-freie Queue; ein
   Benachrichtigungs-Thread weckt den Dart-Listener.
 - Auf macOS und Windows listet das Backend die Geräte der Plattform - den

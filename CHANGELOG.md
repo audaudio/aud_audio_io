@@ -6,8 +6,9 @@
 
 - Let the iOS session follow the open input
 - Name the start position in the index
+- Document the session that follows the input
 
-index.jsonc names startPosition and the iOS session
+README and blog post on the iOS session and startPosition
 
 ## 1.0.1 - 2026-12-25
 
