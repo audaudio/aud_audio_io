@@ -18,7 +18,7 @@ void main() {
 // #############################################################################
 /// What the example renders.
 enum AudIoExampleMode {
-  /// A sine on the output.
+  /// A sine on one channel of the output, or on all of them.
   sine('Sine', AudIoDirection.output),
 
   /// The input on the output.
@@ -42,7 +42,10 @@ enum AudIoExampleMode {
 /// the reference devices are measured with (ticket 21).
 class AudIoExampleApp extends StatefulWidget {
   /// Creates the example app.
-  const AudIoExampleApp({super.key});
+  const AudIoExampleApp({super.key, this.backend = AudIoBackend.platform});
+
+  /// Where the streams play; the test takes the null device.
+  final AudIoBackend backend;
 
   @override
   State<AudIoExampleApp> createState() => _AudIoExampleAppState();
@@ -54,6 +57,9 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
   List<AudIoDevice> _devices = const [];
   AudIoPermission? _permission;
   AudIoExampleMode _mode = AudIoExampleMode.sine;
+  String? _outputId;
+  String? _inputId;
+  int? _channel;
   AudIoStream? _stream;
   AudIoProbe? _probe;
   AudIoStreamFormat? _format;
@@ -66,7 +72,10 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
   @override
   void initState() {
     super.initState();
-    _session = AudIoSessionFfi(directions: AudIoDirection.duplex);
+    _session = AudIoSessionFfi(
+      backend: widget.backend,
+      directions: AudIoDirection.duplex,
+    );
     _subscription = _session.notifications.listen(_onNotification);
     _refresh();
   }
@@ -84,6 +93,9 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
     try {
       _devices = _session.devices;
       _permission = _session.permission;
+      // A device that went is no choice any more.
+      if (!_devices.any((d) => d.id == _outputId)) _outputId = null;
+      if (!_devices.any((d) => d.id == _inputId)) _inputId = null;
     } on AudIoException catch (e) {
       _error = e.message;
     }
@@ -108,6 +120,47 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
     setState(() => _permission = answer);
   }
 
+  /// The channels of the output the sine can play on.
+  int get _channels =>
+      _devices
+          .where(
+            (d) => _outputId == null ? d.isDefaultOutput : d.id == _outputId,
+          )
+          .firstOrNull
+          ?.maxOutputChannels
+          .clamp(1, AudChannelMap.maxDeviceChannels) ??
+      2;
+
+  /// The one channel of the sine on [_channel], or on every channel.
+  AudChannelMap get _sineMap => AudChannelMap([
+    for (var c = 0; c < _channels; c++)
+      if (_channel == null || _channel == c)
+        AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: c),
+  ]);
+
+  void _choose({String? output, String? input, int? channel}) {
+    final moves = output != _outputId || input != _inputId;
+    setState(() {
+      _error = null;
+      _outputId = output;
+      _inputId = input;
+      _channel = channel != null && channel < _channels ? channel : null;
+    });
+    final stream = _stream;
+    if (stream == null) return;
+    try {
+      if (_mode == AudIoExampleMode.sine) stream.setOutputMap(_sineMap);
+      if (moves) {
+        stream.setDevices(
+          output: output,
+          input: _mode.direction.hasInput ? input : null,
+        );
+      }
+    } on AudIoException catch (e) {
+      setState(() => _error = e.message);
+    }
+  }
+
   void _start() {
     setState(() => _error = null);
     try {
@@ -116,7 +169,14 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
           : null;
       final stream = _session.open(
         // The render functions of the package follow a new format.
-        AudIoStreamConfig(direction: _mode.direction, followFormat: true),
+        AudIoStreamConfig(
+          direction: _mode.direction,
+          followFormat: true,
+          outputDeviceId: _session.choosesOutput ? _outputId : null,
+          inputDeviceId: _mode.direction.hasInput ? _inputId : null,
+          outputBuses: _mode == AudIoExampleMode.sine ? const [1] : null,
+          outputMap: _mode == AudIoExampleMode.sine ? _sineMap : null,
+        ),
         render: switch (_mode) {
           AudIoExampleMode.sine => AudIoStreamFfi.sineRender,
           AudIoExampleMode.monitor => AudIoStreamFfi.thruRender,
@@ -236,6 +296,50 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
                   : (selection) => setState(() => _mode = selection.single),
             ),
             const SizedBox(height: 8),
+            if (_session.choosesOutput)
+              _Choice<String>(
+                key: const Key('output'),
+                label: 'Output',
+                none: 'System default',
+                value: _outputId,
+                values: {
+                  for (final d in _devices)
+                    if (d.directions.hasOutput)
+                      d.id: '${d.name} (${d.maxOutputChannels})',
+                },
+                onChanged: (id) =>
+                    _choose(output: id, input: _inputId, channel: _channel),
+              ),
+            if (_mode.direction.hasInput)
+              _Choice<String>(
+                key: const Key('input'),
+                label: 'Input',
+                none: 'System default',
+                value: _inputId,
+                values: {
+                  for (final d in _devices)
+                    if (d.directions.hasInput)
+                      d.id: '${d.name} (${d.maxInputChannels})',
+                },
+                onChanged: (id) =>
+                    _choose(output: _outputId, input: id, channel: _channel),
+              ),
+            if (_mode == AudIoExampleMode.sine)
+              _Choice<int>(
+                key: const Key('channel'),
+                label: 'Tone on',
+                none: 'All channels',
+                value: _channel,
+                values: {
+                  for (var c = 0; c < _channels; c++) c: 'Channel ${c + 1}',
+                },
+                onChanged: (channel) => _choose(
+                  output: _outputId,
+                  input: _inputId,
+                  channel: channel,
+                ),
+              ),
+            const SizedBox(height: 8),
             Row(
               children: [
                 FilledButton(
@@ -261,8 +365,12 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
               if (_format case final format?) ...[
                 format.toString(),
                 'Time source: ${format.timeSource.name}',
-                'Devices: out "${format.outputDeviceId}" '
-                    'in "${format.inputDeviceId}"',
+                'Devices: out "${format.outputDeviceId}"'
+                    '${format.outputFellBack ? ' (fell back)' : ''} '
+                    'in "${format.inputDeviceId}"'
+                    '${format.inputFellBack ? ' (fell back)' : ''}',
+                'Channels of the device: ${format.deviceOutputChannels} out, '
+                    '${format.deviceInputChannels} in',
               ],
             ]),
             _Section('Counters', [
@@ -299,8 +407,8 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
             _Section('Devices', [
               for (final d in _devices)
                 '${d.isDefaultOutput || d.isDefaultInput ? '* ' : ''}'
-                    '${d.name} (${d.route.name}, ${d.directions.name}, '
-                    'id ${d.id})',
+                    '${d.name} (${d.route.name}, ${d.maxOutputChannels} out, '
+                    '${d.maxInputChannels} in, id ${d.id})',
             ]),
             _Section('Notifications', _log),
           ],
@@ -308,6 +416,39 @@ class _AudIoExampleAppState extends State<AudIoExampleApp> {
       ),
     );
   }
+}
+
+// One of [values], or none, which stands first.
+class _Choice<T extends Object> extends StatelessWidget {
+  const _Choice({
+    required this.label,
+    required this.none,
+    required this.value,
+    required this.values,
+    required this.onChanged,
+    super.key,
+  });
+
+  final String label;
+  final String none;
+  final T? value;
+  final Map<T, String> values;
+  final ValueChanged<T?> onChanged;
+
+  @override
+  Widget build(BuildContext context) => InputDecorator(
+    decoration: InputDecoration(labelText: label, border: InputBorder.none),
+    child: DropdownButton<T?>(
+      isExpanded: true,
+      value: values.containsKey(value) ? value : null,
+      items: [
+        DropdownMenuItem<T?>(child: Text(none)),
+        for (final MapEntry(:key, :value) in values.entries)
+          DropdownMenuItem<T?>(value: key, child: Text(value)),
+      ],
+      onChanged: onChanged,
+    ),
+  );
 }
 
 class _Section extends StatelessWidget {
