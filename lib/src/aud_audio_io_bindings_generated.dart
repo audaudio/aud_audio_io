@@ -323,6 +323,17 @@ external int aud_io_stream_state(ffi.Pointer<AudIoStream> stream);
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<AudIoStream>)>()
 external int aud_io_stream_stop(ffi.Pointer<AudIoStream> stream);
 
+/// [control] The workgroup of the thread that calls the render function, an
+/// os_workgroup_t, on iOS and macOS; NULL elsewhere, on the null device and
+/// while the stream has no device. Threads that render for a block join it, so
+/// that the system runs them by the deadline of the device. It holds until the
+/// next format generation and is retained: the caller gives it back with
+/// aud_io_workgroup_release().
+@ffi.Native<ffi.Pointer<ffi.Void> Function(ffi.Pointer<AudIoStream>)>()
+external ffi.Pointer<ffi.Void> aud_io_stream_workgroup(
+  ffi.Pointer<AudIoStream> stream,
+);
+
 /// [realtime] Copies the input into the output, channel by channel: a
 /// monitor. The last input channel feeds the outputs beyond it, so a mono
 /// input plays on every output channel. `user` is ignored.
@@ -334,7 +345,12 @@ external int aud_io_thru_render(
   ffi.Pointer<core.AudRenderRequest> request,
 );
 
-const int AUD_IO_API_VERSION = 5;
+/// [any thread but the realtime thread] Releases what
+/// aud_io_stream_workgroup() gave; NULL is no error.
+@ffi.Native<ffi.Void Function(ffi.Pointer<ffi.Void>)>()
+external void aud_io_workgroup_release(ffi.Pointer<ffi.Void> workgroup);
+
+const int AUD_IO_API_VERSION = 6;
 
 const int AUD_IO_BACKEND_NULL = 1;
 

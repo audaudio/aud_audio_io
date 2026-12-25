@@ -147,6 +147,10 @@ class Device {
   // [control] The underruns and overruns the backend counted.
   virtual uint64_t xruns() const { return 0; }
 
+  // [control] The os_workgroup_t of the thread that calls back, retained for
+  // the caller, or NULL where there is none.
+  virtual void* workgroup() const { return nullptr; }
+
   // [any thread] The number of the device, higher with every device opened
   // in the process. A loss report names its device by it, so that the
   // stream drops the report of a device it closed or replaced already.

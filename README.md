@@ -105,6 +105,13 @@ stream.notifications
 stream.start();
 ```
 
+A renderer with threads of its own lets them join the workgroup of the device on
+iOS and macOS, again after every `formatChanged`:
+
+```dart
+stream.withWorkgroup((workgroup) => joinWith(workgroup)); // your native code
+```
+
 A stream plays on a chosen device, and a map leads the channels of its buses to
 the channels of the device:
 

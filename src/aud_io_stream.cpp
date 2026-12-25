@@ -11,6 +11,11 @@
 // that recovers a stream from disconnects, interruptions and format changes
 // (lifecycle-001).
 
+#if __APPLE__
+#include <os/object.h>
+#include <os/workgroup.h>
+#endif
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -1518,6 +1523,18 @@ AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
   out->device_output_channels = stream->rt.deviceOutputs;
   out->device_input_channels = stream->rt.deviceInputs;
   return AUD_OK;
+}
+
+AUD_EXPORT void* aud_io_stream_workgroup(AudIoStream* stream) {
+  if (stream == nullptr) return nullptr;
+  std::lock_guard<std::mutex> control(stream->control);
+  return stream->device == nullptr ? nullptr : stream->device->workgroup();
+}
+
+AUD_EXPORT void aud_io_workgroup_release(void* workgroup) {
+#if __APPLE__
+  if (workgroup != nullptr) os_release(static_cast<os_workgroup_t>(workgroup));
+#endif
 }
 
 AUD_EXPORT int32_t aud_io_stream_acknowledge(AudIoStream* stream,

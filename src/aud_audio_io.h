@@ -56,7 +56,7 @@ extern "C" {
 
 // The version of this API; it moves with every change of a struct or a
 // function below.
-#define AUD_IO_API_VERSION 5
+#define AUD_IO_API_VERSION 6
 
 // Capacities of the fixed strings and lists of the structs below.
 #define AUD_IO_MAX_ID 128
@@ -534,6 +534,18 @@ AUD_EXPORT int32_t aud_io_stream_id(AudIoStream* stream);
 // [control] Writes the format the stream got into `out`.
 AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
                                         AudIoStreamFormat* out);
+
+// [control] The workgroup of the thread that calls the render function, an
+// os_workgroup_t, on iOS and macOS; NULL elsewhere, on the null device and
+// while the stream has no device. Threads that render for a block join it, so
+// that the system runs them by the deadline of the device. It holds until the
+// next format generation and is retained: the caller gives it back with
+// aud_io_workgroup_release() (API 6).
+AUD_EXPORT void* aud_io_stream_workgroup(AudIoStream* stream);
+
+// [any thread but the realtime thread] Releases what
+// aud_io_stream_workgroup() gave; NULL is no error.
+AUD_EXPORT void aud_io_workgroup_release(void* workgroup);
 
 // [control] Tells the stream that the render function is prepared for the
 // format of `generation`; the stream calls it again from the next block.

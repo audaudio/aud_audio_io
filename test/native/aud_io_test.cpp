@@ -228,6 +228,11 @@ std::vector<float> process(AudIoStream* stream, uint32_t frames,
 // ############################################################################
 // Session
 
+AUD_TEST(the_null_device_has_no_workgroup) {
+  AUD_CHECK(aud_io_stream_workgroup(nullptr) == nullptr);
+  aud_io_workgroup_release(nullptr);
+}
+
 AUD_TEST(session_lists_the_null_devices) {
   AudIoSession* session = makeSession();
   AUD_CHECK(std::strcmp(aud_io_session_backend_name(session), "null") == 0);

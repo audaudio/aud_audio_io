@@ -42,6 +42,16 @@ void main() {
     print('backend ${session.backendName}: $devices');
   });
 
+  testWidgets('names the workgroup of its audio thread', (tester) async {
+    final stream = session.open(
+      const AudIoStreamConfig(),
+      render: AudIoStreamFfi.sineRender,
+    );
+    final address = stream.withWorkgroup((workgroup) => workgroup.address);
+    expect(address, Platform.isIOS || Platform.isMacOS ? isNot(0) : 0);
+    stream.close();
+  });
+
   testWidgets('plays an output stream with stream times', (tester) async {
     final stream = session.open(
       const AudIoStreamConfig(),
