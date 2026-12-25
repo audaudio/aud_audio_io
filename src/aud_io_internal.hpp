@@ -166,9 +166,27 @@ class Backend {
   virtual int32_t activate() { return AUD_OK; }
 
   // [control] Opens a device for `stream`; NULL with the reason in `result`.
+  // With AUD_IO_ERROR_NO_DEVICE `gone` names the directions, AUD_IO_OUTPUT
+  // and AUD_IO_INPUT, whose device is not there; it comes in as 0.
   virtual std::unique_ptr<Device> open(const DeviceRequest& request,
-                                       AudIoStream* stream,
-                                       int32_t* result) = 0;
+                                       AudIoStream* stream, int32_t* result,
+                                       uint32_t* gone) = 0;
+
+  // [control] Whether a stream can ask for the device `id` in the direction
+  // `direction`: AUD_OK, or AUD_IO_ERROR_NO_DEVICE. Where Dart lists the
+  // devices, Dart has looked.
+  int32_t find(const std::string& id, uint32_t direction) {
+    std::vector<AudIoDevice> all;
+    const int32_t result = devices(all);
+    if (result == AUD_ERROR_UNSUPPORTED) return AUD_OK;
+    if (result < 0) return result;
+    for (const AudIoDevice& device : all) {
+      if ((device.directions & direction) != 0 && id == device.id) {
+        return AUD_OK;
+      }
+    }
+    return AUD_IO_ERROR_NO_DEVICE;
+  }
 
   // [control] A stream closed for good, or did not open: its device is gone
   // and no recovery brings it back. What the platform set up for it can go.

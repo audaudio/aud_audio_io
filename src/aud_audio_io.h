@@ -244,7 +244,10 @@ typedef struct AudIoStreamFormat {
   uint32_t performance_mode;  // the granted AUD_IO_PERFORMANCE_*
   uint32_t exclusive;         // 1: exclusive sharing was granted
   uint32_t time_source;       // the AUD_TIME_SOURCE_* of the host times
-  uint32_t reserved;
+  // The directions, AUD_IO_OUTPUT and AUD_IO_INPUT, whose chosen device went
+  // and gave way to the default device (API 5; 0 before). A device that comes
+  // back is not taken by itself: aud_io_stream_set_devices takes it.
+  uint32_t fell_back;
   char output_device_id[AUD_IO_MAX_ID];
   char input_device_id[AUD_IO_MAX_ID];
   char backend[64];  // e.g. "oboe/aaudio", "miniaudio/Core Audio", "null"
@@ -450,6 +453,20 @@ AUD_EXPORT int32_t aud_io_stream_start(AudIoStream* stream);
 
 // [control] Stops the callbacks; returns when no callback runs.
 AUD_EXPORT int32_t aud_io_stream_stop(AudIoStream* stream);
+
+// [control] Changes the devices of the stream while it plays (API 5): NULL
+// or "" for the default device, which the stream then follows. The worker
+// closes the device and opens the chosen ones; the stream keeps its clock,
+// which jumps by the gap, and reports AUD_IO_NOTIFY_RECOVERED or
+// AUD_IO_NOTIFY_FORMAT_CHANGED as after a loss, also when the devices are the
+// ones it has. A stopped stream reopens and stays stopped. Of several calls
+// in a row the last one holds. AUD_IO_ERROR_NO_DEVICE for a device that is
+// not there - on iOS for any output but the current one, which the system
+// routes -, AUD_ERROR_INVALID_ARGUMENT for one of a direction the stream
+// lacks; the stream plays on then.
+AUD_EXPORT int32_t aud_io_stream_set_devices(AudIoStream* stream,
+                                             const char* output_device_id,
+                                             const char* input_device_id);
 
 // [control] The AUD_IO_STATE_* of the stream.
 AUD_EXPORT int32_t aud_io_stream_state(AudIoStream* stream);

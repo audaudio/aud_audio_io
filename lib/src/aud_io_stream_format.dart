@@ -31,6 +31,8 @@ class AudIoStreamFormat {
     required this.backend,
     this.deviceOutputChannels = 0,
     this.deviceInputChannels = 0,
+    this.outputFellBack = false,
+    this.inputFellBack = false,
   });
 
   // ...........................................................................
@@ -84,6 +86,14 @@ class AudIoStreamFormat {
   /// The input channels of the device as it was opened, all of a device with
   /// more than two; 0 for an output stream.
   final int deviceInputChannels;
+
+  /// Whether the chosen output went and the default output plays in its
+  /// place. It stays so when the device comes back, until one is chosen.
+  final bool outputFellBack;
+
+  /// Whether the chosen input went and the default input records in its
+  /// place.
+  final bool inputFellBack;
 
   /// The device buffer as a duration.
   Duration get bufferDuration => Duration(

@@ -5,10 +5,7 @@
 ### Changed
 
 - Keep every channel at its number on wide devices
-
-Open a device of more than two channels whole and count its channels in the stream
-Report the channels of the opened device in the format
-Ask the iOS session and Android for more than two channels
+- Choose the devices while a stream plays
 
 ## 1.1.0 - 2026-12-25
 

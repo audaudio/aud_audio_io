@@ -134,6 +134,73 @@ void main() {
       }
     });
 
+    group('setDevices(output, input)', () {
+      test('changes the device while the stream plays', () async {
+        session.inject(AudIoFault.hotPlug, 8);
+        final stream = session.open(
+          const AudIoStreamConfig(),
+          render: AudIoStreamFfi.sineRender,
+        )..start();
+        var recovered = next(stream, AudIoNotificationType.recovered);
+        stream.setDevices(output: 'null:usb:1');
+        await recovered;
+        expect(stream.format.outputDeviceId, 'null:usb:1');
+        expect(stream.format.outputFellBack, isFalse);
+
+        recovered = next(stream, AudIoNotificationType.recovered);
+        session.inject(AudIoFault.hotPlug);
+        await recovered;
+        expect(stream.format.outputDeviceId, 'null:out');
+        expect(stream.format.outputFellBack, isTrue);
+        expect(stream.format.inputFellBack, isFalse);
+
+        recovered = next(stream, AudIoNotificationType.recovered);
+        stream.setDevices();
+        await recovered;
+        expect(stream.format.outputFellBack, isFalse);
+      });
+
+      test('refuses a device that is not there', () {
+        final stream = session.open(
+          const AudIoStreamConfig(),
+          render: AudIoStreamFfi.sineRender,
+        );
+        final noDevice = throwsA(
+          isA<AudIoException>().having(
+            (e) => e.codeName,
+            'codeName',
+            'AUD_IO_ERROR_NO_DEVICE',
+          ),
+        );
+        expect(() => stream.setDevices(output: 'nowhere'), noDevice);
+      });
+
+      test('looks into the devices of the platform where Dart lists them', () {
+        final listing = AudIoSessionFfi(
+          backend: AudIoBackend.nullDevice,
+          directions: AudIoDirection.duplex,
+          manualClock: true,
+          platform: const _ListingPlatform(),
+        );
+        addTearDown(listing.dispose);
+        final stream = listing.open(
+          const AudIoStreamConfig(),
+          render: AudIoStreamFfi.sineRender,
+        );
+        expect(
+          () => stream.setDevices(output: 'null:out2'),
+          throwsA(
+            isA<AudIoException>().having(
+              (e) => e.message,
+              'message',
+              'There is no device null:out2.',
+            ),
+          ),
+        );
+        stream.setDevices(output: 'null:out');
+      });
+    });
+
     test('an input stream has no output', () {
       final stream = session.open(
         const AudIoStreamConfig(direction: AudIoDirection.input),
@@ -239,6 +306,7 @@ void main() {
         stream.stop,
         () => stream.acknowledge(1),
         stream.resetCounters,
+        stream.setDevices,
         () => stream.debugProcess(frames: 1, hostTimeNs: 0),
       ];
       for (final call in calls) {
@@ -347,4 +415,19 @@ void main() {
       });
     });
   });
+}
+
+// A platform whose devices Dart lists, as on Android.
+class _ListingPlatform extends AudIoPlatform {
+  const _ListingPlatform() : super.native();
+
+  @override
+  List<AudIoDevice> devices() => const [
+    AudIoDevice(
+      id: 'null:out',
+      name: 'Null output',
+      directions: AudIoDirection.output,
+      route: AudIoRoute.virtual,
+    ),
+  ];
 }

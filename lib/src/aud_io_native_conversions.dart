@@ -54,6 +54,8 @@ extension AudNativeIoStreamFormatToDart on bindings.AudIoStreamFormat {
     backend: AudIoNativeString.read(backend, 64),
     deviceOutputChannels: device_output_channels,
     deviceInputChannels: device_input_channels,
+    outputFellBack: (fell_back & bindings.AUD_IO_OUTPUT) != 0,
+    inputFellBack: (fell_back & bindings.AUD_IO_INPUT) != 0,
   );
 }
 

@@ -1041,9 +1041,14 @@ AUD_TEST(an_interruption_stops_and_resumes_the_stream) {
   AUD_CHECK(aud_io_null_inject(session, AUD_IO_FAULT_INTERRUPT, 0) == AUD_OK);
   AUD_CHECK(inbox.waitFor(AUD_IO_NOTIFY_RESUMED));
   AUD_CHECK(waitState(stream, AUD_IO_STATE_RUNNING));
-  AudIoNotification started{};
-  AUD_CHECK(inbox.waitFor(AUD_IO_NOTIFY_STARTED, &started));
-  AUD_CHECK(started.value > 0);
+  // The audio thread may tell of its first block before the worker tells of
+  // the end of the interruption.
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_STARTED, 2));
+  int64_t recovery = 0;
+  for (const AudIoNotification& seen : inbox.seen) {
+    if (seen.type == AUD_IO_NOTIFY_STARTED) recovery = seen.value;
+  }
+  AUD_CHECK(recovery > 0);
   AUD_CHECK(countersOf(stream).interruptions == 1);
   // Stopped while interrupted, it stays stopped.
   AUD_CHECK(aud_io_null_inject(session, AUD_IO_FAULT_INTERRUPT, 1) == AUD_OK);

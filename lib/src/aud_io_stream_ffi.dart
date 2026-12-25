@@ -188,6 +188,44 @@ class AudIoStreamFfi implements AudIoStream {
     );
   }
 
+  /// Changes the devices while the stream plays; null is the default device,
+  /// which the stream then follows. The stream keeps its clock, which jumps
+  /// by the gap, and reports [AudIoNotificationType.recovered] or
+  /// [AudIoNotificationType.formatChanged] as after a loss, also when the
+  /// devices are the ones it has. Of several calls in a row the last holds.
+  ///
+  /// Throws an [AudIoException] for a device that is not there - on iOS for
+  /// any output but the current one, which the system routes - and for one of
+  /// a direction the stream lacks; the stream plays on then.
+  @override
+  void setDevices({String? output, String? input}) {
+    _checkOpen();
+    // Where Dart lists the devices the native side cannot look (Android).
+    final listed = session.platform.devices();
+    if (listed != null) {
+      for (final id in [?output, ?input]) {
+        if (!listed.any((device) => device.id == id)) {
+          throw AudIoException(
+            bindings.AUD_IO_ERROR_NO_DEVICE,
+            'There is no device $id.',
+          );
+        }
+      }
+    }
+    using((arena) {
+      Pointer<Char> native(String? id) =>
+          id == null ? nullptr : id.toNativeUtf8(allocator: arena).cast();
+      AudIoException.check(
+        bindings.aud_io_stream_set_devices(
+          _pointer,
+          native(output),
+          native(input),
+        ),
+        'choose the devices',
+      );
+    });
+  }
+
   /// Zeroes the counters.
   @override
   void resetCounters() {

@@ -536,8 +536,8 @@ class MacBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     const bool output = (request.direction & AUD_IO_OUTPUT) != 0;
     const bool input = (request.direction & AUD_IO_INPUT) != 0;
     if (input && permission() == AUD_IO_PERMISSION_DENIED) {
@@ -548,10 +548,15 @@ class MacBackend : public Backend {
         output ? resolve(request.outputId, true) : kAudioObjectUnknown;
     const AudioObjectID inputId =
         input ? resolve(request.inputId, false) : kAudioObjectUnknown;
-    if ((output && (outputId == kAudioObjectUnknown ||
-                    channelsOf(outputId, true) == 0)) ||
-        (input && (inputId == kAudioObjectUnknown ||
-                   channelsOf(inputId, false) == 0))) {
+    if (output && (outputId == kAudioObjectUnknown ||
+                   channelsOf(outputId, true) == 0)) {
+      *gone |= AUD_IO_OUTPUT;
+    }
+    if (input && (inputId == kAudioObjectUnknown ||
+                  channelsOf(inputId, false) == 0)) {
+      *gone |= AUD_IO_INPUT;
+    }
+    if (*gone != 0) {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }

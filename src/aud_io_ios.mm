@@ -365,8 +365,8 @@ class IosBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     const bool input = (request.direction & AUD_IO_INPUT) != 0;
     if (input && permission() != AUD_IO_PERMISSION_GRANTED) {
       *result = AUD_IO_ERROR_PERMISSION;
@@ -377,11 +377,13 @@ class IosBackend : public Backend {
     if ((request.direction & AUD_IO_OUTPUT) != 0 &&
         !request.outputId.empty() &&
         request.outputId != currentPort(true)) {
+      *gone = AUD_IO_OUTPUT;
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
     configure(input || inputOpen());
-    if (input && !request.inputId.empty() && !preferInput(request.inputId)) {
+    if (input && !preferInput(request.inputId)) {
+      *gone = AUD_IO_INPUT;
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
@@ -452,12 +454,20 @@ class IosBackend : public Backend {
     }
   }
 
-  // [control] Prefers the available input with `uid`.
+  // [control] Prefers the available input with `uid`; an empty one takes back
+  // what a stream preferred before, not what the app did. False when the
+  // input is not there.
   bool preferInput(const std::string& uid) {
     AVAudioSession* session = [AVAudioSession sharedInstance];
+    if (uid.empty()) {
+      if (inputPreferred_) [session setPreferredInput:nil error:nil];
+      inputPreferred_ = false;
+      return true;
+    }
     for (AVAudioSessionPortDescription* port in session.availableInputs) {
       if (stringOf(port.UID) == uid) {
-        return [session setPreferredInput:port error:nil];
+        inputPreferred_ = [session setPreferredInput:port error:nil];
+        return inputPreferred_;
       }
     }
     return false;
@@ -625,6 +635,7 @@ class IosBackend : public Backend {
   // Whether the session prefers more than two channels; [control] only.
   bool outputsRaised_ = false;
   bool inputsRaised_ = false;
+  bool inputPreferred_ = false;  // a stream chose the session's input
 };
 
 IosDevice::~IosDevice() {

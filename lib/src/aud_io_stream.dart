@@ -7,6 +7,7 @@
 import 'dart:typed_data';
 
 import 'aud_io_counters.dart';
+import 'aud_io_exception.dart';
 import 'aud_io_notification.dart';
 import 'aud_io_session.dart';
 import 'aud_io_state.dart';
@@ -67,6 +68,17 @@ abstract interface class AudIoStream {
   /// Tells the stream that the render function is prepared for the format
   /// of [generation]; it renders again from the next block.
   void acknowledge(int generation);
+
+  /// Changes the devices while the stream plays; null is the default device,
+  /// which the stream then follows. The stream keeps its clock, which jumps
+  /// by the gap, and reports [AudIoNotificationType.recovered] or
+  /// [AudIoNotificationType.formatChanged] as after a loss, also when the
+  /// devices are the ones it has. Of several calls in a row the last holds.
+  ///
+  /// Throws an [AudIoException] for a device that is not there - on iOS for
+  /// any output but the current one, which the system routes - and for one of
+  /// a direction the stream lacks; the stream plays on then.
+  void setDevices({String? output, String? input});
 
   /// Zeroes the counters.
   void resetCounters();

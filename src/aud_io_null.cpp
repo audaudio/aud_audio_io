@@ -162,8 +162,8 @@ class NullBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     std::lock_guard<std::mutex> lock(mutex_);
     if (failOpens_ > 0) {
       failOpens_ -= 1;
@@ -185,11 +185,13 @@ class NullBackend : public Backend {
     uint32_t inputMax = 0;
     if (output && !resolve(request.outputId, true, &format.outputId,
                            &outputMax)) {
-      *result = AUD_IO_ERROR_NO_DEVICE;
-      return nullptr;
+      *gone |= AUD_IO_OUTPUT;
     }
     if (input &&
         !resolve(request.inputId, false, &format.inputId, &inputMax)) {
+      *gone |= AUD_IO_INPUT;
+    }
+    if (*gone != 0) {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }

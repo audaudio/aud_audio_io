@@ -408,6 +408,13 @@ class AndroidDevice : public Device {
     return AUD_OK;
   }
 
+  // [control] The direction whose stream open() did not get: it opens the
+  // output first.
+  uint32_t missing() const {
+    const bool output = (request_.direction & AUD_IO_OUTPUT) != 0;
+    return output && output_ == nullptr ? AUD_IO_OUTPUT : AUD_IO_INPUT;
+  }
+
   int32_t start() override {
     oboe::Result result;
     if (duplex_ != nullptr) {
@@ -724,10 +731,11 @@ class AndroidBackend : public Backend {
   int32_t requestPermission() override { return AUD_ERROR_UNSUPPORTED; }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     auto device = std::make_unique<AndroidDevice>(stream, request);
     *result = device->open();
+    if (*result == AUD_IO_ERROR_NO_DEVICE) *gone = device->missing();
     if (*result != AUD_OK) return nullptr;
     return device;
   }

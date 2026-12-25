@@ -248,6 +248,29 @@ external ffi.Pointer<AudIoStream> aud_io_stream_open(
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<AudIoStream>)>()
 external int aud_io_stream_reset_counters(ffi.Pointer<AudIoStream> stream);
 
+/// [control] Changes the devices of the stream while it plays (API 5): NULL
+/// or "" for the default device, which the stream then follows. The worker
+/// closes the device and opens the chosen ones; the stream keeps its clock,
+/// which jumps by the gap, and reports AUD_IO_NOTIFY_RECOVERED or
+/// AUD_IO_NOTIFY_FORMAT_CHANGED as after a loss, also when the devices are the
+/// ones it has. A stopped stream reopens and stays stopped. Of several calls
+/// in a row the last one holds. AUD_IO_ERROR_NO_DEVICE for a device that is
+/// not there - on iOS for any output but the current one, which the system
+/// routes -, AUD_ERROR_INVALID_ARGUMENT for one of a direction the stream
+/// lacks; the stream plays on then.
+@ffi.Native<
+  ffi.Int32 Function(
+    ffi.Pointer<AudIoStream>,
+    ffi.Pointer<ffi.Char>,
+    ffi.Pointer<ffi.Char>,
+  )
+>()
+external int aud_io_stream_set_devices(
+  ffi.Pointer<AudIoStream> stream,
+  ffi.Pointer<ffi.Char> output_device_id,
+  ffi.Pointer<ffi.Char> input_device_id,
+);
+
 /// [control] Starts the callbacks; from the failed state it reopens first.
 @ffi.Native<ffi.Int32 Function(ffi.Pointer<AudIoStream>)>()
 external int aud_io_stream_start(ffi.Pointer<AudIoStream> stream);
@@ -997,8 +1020,11 @@ final class AudIoStreamFormat extends ffi.Struct {
   @ffi.Uint32()
   external int time_source;
 
+  /// The directions, AUD_IO_OUTPUT and AUD_IO_INPUT, whose chosen device went
+  /// and gave way to the default device (API 5; 0 before). A device that comes
+  /// back is not taken by itself: aud_io_stream_set_devices takes it.
   @ffi.Uint32()
-  external int reserved;
+  external int fell_back;
 
   @ffi.Array.multi([128])
   external ffi.Array<ffi.Char> output_device_id;

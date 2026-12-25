@@ -21,7 +21,9 @@
 #include <deque>
 #include <mutex>
 #include <new>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "aud_clock.h"
@@ -246,6 +248,7 @@ struct AudIoStream {
   std::unique_ptr<aud_io::Device> device;
   aud_io::DeviceFormat format;
   bool opened = false;  // a device was open once; formats compare from then
+  uint32_t fellBack = 0;  // the directions whose chosen device went
   bool interrupted = false;
   uint64_t xrunBase = 0;   // the xruns of closed devices
   uint64_t xrunReset = 0;  // the xruns at the last reset
@@ -635,19 +638,32 @@ void prepareRealtime(AudIoStream* stream, const DeviceFormat& format) {
 
 // Opens the device of the stream; the control lock is held and no device is
 // open. With `fallBack` a requested device that is gone gives way to the
-// default device. Sets `changed` when the rate or the channels differ from
+// default device of its direction; the other direction keeps its own. Sets
+// `changed` when the rate or the channels differ from
 // the device before.
 int32_t openDevice(AudIoStream* stream, bool fallBack, bool* changed) {
   Backend& backend = *stream->session->backend;
+  DeviceRequest& request = stream->request;
   int32_t result = AUD_OK;
-  std::unique_ptr<Device> device =
-      backend.open(stream->request, stream, &result);
-  if (device == nullptr && result == AUD_IO_ERROR_NO_DEVICE && fallBack &&
-      (!stream->request.outputId.empty() ||
-       !stream->request.inputId.empty())) {
-    stream->request.outputId.clear();
-    stream->request.inputId.clear();
-    device = backend.open(stream->request, stream, &result);
+  std::unique_ptr<Device> device;
+  // Once per direction at most: a backend may tell of one after the other.
+  while (true) {
+    uint32_t gone = 0;
+    device = backend.open(request, stream, &result, &gone);
+    if (device != nullptr || result != AUD_IO_ERROR_NO_DEVICE || !fallBack) {
+      break;
+    }
+    uint32_t cleared = 0;
+    if ((gone & AUD_IO_OUTPUT) != 0 && !request.outputId.empty()) {
+      request.outputId.clear();
+      cleared |= AUD_IO_OUTPUT;
+    }
+    if ((gone & AUD_IO_INPUT) != 0 && !request.inputId.empty()) {
+      request.inputId.clear();
+      cleared |= AUD_IO_INPUT;
+    }
+    if (cleared == 0) break;
+    stream->fellBack |= cleared;
   }
   if (device == nullptr) return result < 0 ? result : AUD_IO_ERROR_DEVICE;
   const DeviceFormat& format = device->format();
@@ -1267,6 +1283,31 @@ AUD_EXPORT int32_t aud_io_stream_stop(AudIoStream* stream) {
   return AUD_OK;
 }
 
+AUD_EXPORT int32_t aud_io_stream_set_devices(AudIoStream* stream,
+                                             const char* output_device_id,
+                                             const char* input_device_id) {
+  if (stream == nullptr) return AUD_ERROR_INVALID_ARGUMENT;
+  const std::string output = output_device_id != nullptr ? output_device_id : "";
+  const std::string input = input_device_id != nullptr ? input_device_id : "";
+  aud_io::Backend& backend = *stream->session->backend;
+  for (const auto& [id, direction] :
+       {std::pair{&output, uint32_t{AUD_IO_OUTPUT}},
+        std::pair{&input, uint32_t{AUD_IO_INPUT}}}) {
+    if (id->empty()) continue;
+    if ((stream->direction & direction) == 0) return AUD_ERROR_INVALID_ARGUMENT;
+    const int32_t found = backend.find(*id, direction);
+    if (found < 0) return found;
+  }
+  {
+    std::lock_guard<std::mutex> control(stream->control);
+    stream->request.outputId = output;
+    stream->request.inputId = input;
+    stream->fellBack = 0;
+  }
+  aud_io::requestRecovery(stream, AUD_IO_REASON_REQUEST, aud_io::kAnyDevice);
+  return AUD_OK;
+}
+
 AUD_EXPORT int32_t aud_io_stream_state(AudIoStream* stream) {
   if (stream == nullptr) return AUD_ERROR_INVALID_ARGUMENT;
   return stream->state.load(std::memory_order_acquire);
@@ -1298,7 +1339,7 @@ AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
   out->performance_mode = format.performanceMode;
   out->exclusive = format.exclusive ? 1 : 0;
   out->time_source = format.timeSource;
-  out->reserved = 0;
+  out->fell_back = stream->fellBack;
   aud_io::copyString(out->output_device_id, sizeof(out->output_device_id),
                      format.outputId);
   aud_io::copyString(out->input_device_id, sizeof(out->input_device_id),

@@ -676,8 +676,8 @@ class WinBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     const bool output = (request.direction & AUD_IO_OUTPUT) != 0;
     const bool input = (request.direction & AUD_IO_INPUT) != 0;
     if (input && permission() == AUD_IO_PERMISSION_DENIED) {
@@ -698,10 +698,15 @@ class WinBackend : public Backend {
     Endpoint inputEndpoint;
     if (outputDevice) outputEndpoint = endpointOf(outputDevice.Get());
     if (inputDevice) inputEndpoint = endpointOf(inputDevice.Get());
-    if ((output && (!outputDevice || !outputEndpoint.output ||
-                    !outputEndpoint.state.active)) ||
-        (input && (!inputDevice || inputEndpoint.output ||
-                   !inputEndpoint.state.active))) {
+    if (output && (!outputDevice || !outputEndpoint.output ||
+                   !outputEndpoint.state.active)) {
+      *gone |= AUD_IO_OUTPUT;
+    }
+    if (input && (!inputDevice || inputEndpoint.output ||
+                  !inputEndpoint.state.active)) {
+      *gone |= AUD_IO_INPUT;
+    }
+    if (*gone != 0) {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
