@@ -144,6 +144,10 @@ class Backend {
                                        AudIoStream* stream,
                                        int32_t* result) = 0;
 
+  // [control] A stream closed for good, or did not open: its device is gone
+  // and no recovery brings it back. What the platform set up for it can go.
+  virtual void streamClosed() {}
+
   // [control] Null backend: injects a fault.
   virtual int32_t inject(uint32_t fault, int64_t value) {
     return AUD_ERROR_UNSUPPORTED;
@@ -500,6 +504,25 @@ inline uint32_t lossOf(uint32_t why, const Route& now,
                      (output && format.outputId != now.output &&
                       why == AUD_IO_REASON_DEVICE_REMOVED);
   return rate || outputs || inputs || moved ? why : AUD_IO_REASON_NONE;
+}
+
+// What the AVAudioSession is asked for.
+struct Session {
+  bool record = false;       // play-and-record, playback otherwise
+  bool measurement = false;  // the measurement mode, the default otherwise
+};
+
+// The category and the mode for a session made with `directions`
+// (AUD_IO_OUTPUT, ...) and `flags` (AUD_IO_SESSION_*), while a stream with
+// an input is open or not. Both follow the open input: play-and-record and
+// the measurement mode change the route and the loudness of the output, so
+// an app that only plays keeps the sound it has without them. A session made
+// for an input records throughout, as it asked.
+inline Session sessionOf(uint32_t directions, bool inputOpen, uint32_t flags) {
+  Session session;
+  session.record = inputOpen || (directions & AUD_IO_INPUT) != 0;
+  session.measurement = inputOpen && (flags & AUD_IO_SESSION_MEASUREMENT) != 0;
+  return session;
 }
 
 }  // namespace ios

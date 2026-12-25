@@ -158,7 +158,8 @@ extension AudIoStreamConfigToNative on AudIoStreamConfig {
           (latencyTuner ? bindings.AUD_IO_STREAM_LATENCY_TUNER : 0) |
           (followFormat ? bindings.AUD_IO_STREAM_FOLLOW_FORMAT : 0)
       ..render = render
-      ..render_user = user ?? nullptr;
+      ..render_user = user ?? nullptr
+      ..start_position = startPosition;
     return native;
   }
 }

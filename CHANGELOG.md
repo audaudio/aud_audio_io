@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.0 - 2026-12-25
+
+### Changed
+
+- Let the iOS session follow the open input
+- Name the start position in the index
+- Document the session that follows the input
+
 ## 1.0.1 - 2026-12-25
 
 ### Changed

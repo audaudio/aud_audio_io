@@ -46,11 +46,11 @@ packages:
     dependency: "direct dev"
     description:
       path: "."
-      resolved-ref: "31c06b56a7baa73ff8553020d047ad7203a5467f"
+      resolved-ref: e55fd80ce388d60a481dd624980f3d00d13f401b
       tag-pattern: "{{version}}"
       url: "git@github.com:audaudio/aud_audio_graph.git"
     source: git
-    version: "1.0.1"
+    version: "1.1.0"
   aud_midi_standard:
     dependency: transitive
     description:

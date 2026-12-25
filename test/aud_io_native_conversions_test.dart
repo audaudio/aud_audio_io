@@ -192,6 +192,7 @@ void main() {
           maxFrames: 512,
           performanceMode: AudIoPerformanceMode.powerSaving,
           followFormat: true,
+          startPosition: 96000,
         );
         final native = config
             .toNative(
@@ -221,6 +222,7 @@ void main() {
         );
         expect(native.render, AudIoStreamFfi.sineRender);
         expect(native.render_user.address, 8);
+        expect(native.start_position, 96000);
       });
     });
 

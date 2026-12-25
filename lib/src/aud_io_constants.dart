@@ -9,7 +9,7 @@
 
 // ignore_for_file: constant_identifier_names
 
-const int AUD_IO_API_VERSION = 3;
+const int AUD_IO_API_VERSION = 4;
 const int AUD_IO_BACKEND_NULL = 1;
 const int AUD_IO_BACKEND_PLATFORM = 0;
 const int AUD_IO_DEVICE_ACTIVE = 4;
