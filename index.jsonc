@@ -10,7 +10,10 @@
   "domain": [
     "Audio device IO of the Audanika Audio Engine",
     "Stream timing (time-001), a stream starts its clock at a given position; lifecycle per platform (lifecycle-001), the iOS session follows the open input",
+    "The devices of a running stream: setDevices, a fall-back per direction to the default device; wide devices opened whole, every channel at its number, up to 32",
+    "Several buses per direction and their AudChannelMap: routes from bus channels to device channels, changed with a fade while the stream plays",
     "Null device with injected faults; latency probe",
+    "The example app: devices to choose, a tone per channel, monitor, latency probe; integration tests on real devices",
     "The audio thread on the fast cores of Android (io-003): a performance hint session from Android 12, below it an affinity to the cores above the slowest clock, reported in the counters as an AudIoPlacement"
   ],
   "interfaces": {
@@ -20,7 +23,7 @@
       "jni, jni_flutter": "Android: AudioManager devices, audio focus, RECORD_AUDIO"
     },
     "usedBy": {
-      "aud_audio": "umbrella wires AudIoStream to AudGraph (S4)",
+      "aud_audio": "umbrella wires AudIoStream to AudGraph (S4), chooses the devices of the stream and sets its channel maps",
       "aud_audio_web": "consumes this package"
     }
   }

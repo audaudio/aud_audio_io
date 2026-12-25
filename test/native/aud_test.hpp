@@ -19,6 +19,21 @@
 #include <string>
 #include <vector>
 
+// A test that breaks the realtime contract on purpose tells the
+// RealtimeSanitizer so, unless AUD_TEST_RTSAN_PROBE is set:
+// scripts/test-native.js then checks that the rtsan run catches it.
+#if defined(__has_feature)
+#if __has_feature(realtime_sanitizer)
+#include <sanitizer/rtsan_interface.h>
+#define AUD_TEST_RTSAN_OFF() __rtsan_disable()
+#define AUD_TEST_RTSAN_ON() __rtsan_enable()
+#endif
+#endif
+#ifndef AUD_TEST_RTSAN_OFF
+#define AUD_TEST_RTSAN_OFF()
+#define AUD_TEST_RTSAN_ON()
+#endif
+
 namespace aud_test {
 
 struct Test {

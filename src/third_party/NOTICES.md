@@ -5,6 +5,9 @@
 | miniaudio | `miniaudio/miniaudio.h` | 0.11.25 (2026-03-04) | public domain or MIT-0, `miniaudio/LICENSE` |
 | Oboe | `oboe/include`, `oboe/src` | 1.11.0 (2026-09-15) | Apache-2.0, `oboe/LICENSE` |
 
+miniaudio.h carries one change, marked `aud_audio_io:`: on macOS a device opened
+with its own channels gets those of all its streams, not of the first only.
+
 Sources: https://github.com/mackron/miniaudio and https://github.com/google/oboe,
 vendored on 2026-10-08 for ticket 5 and kept for ticket 21 (decision 4 of
 its plan review: vendored, not fetched at build time). The Android build

@@ -676,8 +676,8 @@ class WinBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     const bool output = (request.direction & AUD_IO_OUTPUT) != 0;
     const bool input = (request.direction & AUD_IO_INPUT) != 0;
     if (input && permission() == AUD_IO_PERMISSION_DENIED) {
@@ -698,10 +698,15 @@ class WinBackend : public Backend {
     Endpoint inputEndpoint;
     if (outputDevice) outputEndpoint = endpointOf(outputDevice.Get());
     if (inputDevice) inputEndpoint = endpointOf(inputDevice.Get());
-    if ((output && (!outputDevice || !outputEndpoint.output ||
-                    !outputEndpoint.state.active)) ||
-        (input && (!inputDevice || inputEndpoint.output ||
-                   !inputEndpoint.state.active))) {
+    if (output && (!outputDevice || !outputEndpoint.output ||
+                   !outputEndpoint.state.active)) {
+      *gone |= AUD_IO_OUTPUT;
+    }
+    if (input && (!inputDevice || inputEndpoint.output ||
+                  !inputEndpoint.state.active)) {
+      *gone |= AUD_IO_INPUT;
+    }
+    if (*gone != 0) {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
@@ -848,19 +853,17 @@ int32_t WinDevice::open(ma_context* context, const Endpoint* output,
     config.capture.pDeviceID = &inputId;
   }
   config.playback.format = ma_format_f32;
+  // An endpoint that does not tell its channels counts as one of two.
+  const auto channelsOf = [](const Endpoint* endpoint) {
+    return endpoint != nullptr && endpoint->state.channels > 0
+               ? endpoint->state.channels
+               : kDefaultChannels;
+  };
   config.playback.channels =
-      request_.outputChannels > 0
-          ? request_.outputChannels
-          : hasOutput && output->state.channels > 0
-              ? std::min(output->state.channels, kDefaultChannels)
-              : kDefaultChannels;
+      askedChannels(request_.outputChannels, channelsOf(output));
   config.capture.format = ma_format_f32;
   config.capture.channels =
-      request_.inputChannels > 0
-          ? request_.inputChannels
-          : hasInput && input->state.channels > 0
-              ? std::min(input->state.channels, kDefaultChannels)
-              : kDefaultChannels;
+      askedChannels(request_.inputChannels, channelsOf(input));
   // The rate of the mix format unless the stream asks for one; miniaudio
   // converts then, never Windows, which would rule out IAudioClient3. The
   // rates of both endpoints tell later whether their own rate changed

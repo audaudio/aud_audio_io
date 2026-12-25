@@ -337,6 +337,14 @@ class Duplex : public oboe::FullDuplexStream {
   std::atomic<AndroidDevice*> device_;
 };
 
+// The channels a stream asks Oboe for.
+uint32_t askedOf(const DeviceRequest& request, bool output) {
+  return output ? reachedChannels(request.outputChannels, request.outputReach,
+                                  !request.outputId.empty(), true)
+                : reachedChannels(request.inputChannels, request.inputReach,
+                                  !request.inputId.empty(), false);
+}
+
 class AndroidDevice : public Device {
  public:
   AndroidDevice(AudIoStream* stream, const DeviceRequest& request)
@@ -370,7 +378,8 @@ class AndroidDevice : public Device {
     if (output) {
       const int32_t result =
           openStream(oboe::Direction::Output, request_.outputId,
-                     request_.outputChannels, request_.sampleRate, &output_);
+                     askedOf(request_, true),
+                     request_.sampleRate, &output_);
       if (result != AUD_OK) return result;
     }
     if (input) {
@@ -379,7 +388,8 @@ class AndroidDevice : public Device {
           output_ != nullptr ? output_->getSampleRate() : request_.sampleRate;
       const int32_t result =
           openStream(oboe::Direction::Input, request_.inputId,
-                     request_.inputChannels, rate, &input_);
+                     askedOf(request_, false),
+                     rate, &input_);
       if (result != AUD_OK) return result;
     }
     if (output_ != nullptr) {
@@ -406,6 +416,13 @@ class AndroidDevice : public Device {
     placement_.prepare(&streamPlacement(stream_), format_.sampleRate,
                        int32_t(format_.burstFrames));
     return AUD_OK;
+  }
+
+  // [control] The direction whose stream open() did not get: it opens the
+  // output first.
+  uint32_t missing() const {
+    const bool output = (request_.direction & AUD_IO_OUTPUT) != 0;
+    return output && output_ == nullptr ? AUD_IO_OUTPUT : AUD_IO_INPUT;
   }
 
   int32_t start() override {
@@ -495,6 +512,21 @@ class AndroidDevice : public Device {
   }
 
  private:
+  // The mask of an output of `channels` channels, unspecified for a count
+  // without a common layout.
+  static oboe::ChannelMask maskOf(uint32_t channels) {
+    switch (channels) {
+      case 4:
+        return oboe::ChannelMask::Quad;
+      case 6:
+        return oboe::ChannelMask::CM5Point1;
+      case 8:
+        return oboe::ChannelMask::CM7Point1;
+      default:
+        return oboe::ChannelMask::Unspecified;
+    }
+  }
+
   int32_t openStream(oboe::Direction direction, const std::string& id,
                      uint32_t channels, double sampleRate,
                      std::shared_ptr<oboe::AudioStream>* out) {
@@ -513,6 +545,12 @@ class AndroidDevice : public Device {
           ->setChannelConversionAllowed(true)
           ->setChannelCount(channelCount)
           ->setErrorCallback(callbacks_);
+      // From Android 12L on the mask names the speakers of an output with
+      // more than two channels; it takes the place of the count.
+      const oboe::ChannelMask mask = output && oboe::getSdkVersion() >= 32
+                                         ? maskOf(channels)
+                                         : oboe::ChannelMask::Unspecified;
+      if (mask != oboe::ChannelMask::Unspecified) builder.setChannelMask(mask);
       if (output) {
         builder.setUsage(oboe::Usage::Media)
             ->setContentType(oboe::ContentType::Music);
@@ -702,11 +740,17 @@ class AndroidBackend : public Backend {
   int32_t permission() override { return AUD_ERROR_UNSUPPORTED; }
   int32_t requestPermission() override { return AUD_ERROR_UNSUPPORTED; }
 
+  // Android does not tell the native side what channels a device has.
+  uint32_t channelsFor(const DeviceRequest& request, bool output) override {
+    return askedOf(request, output);
+  }
+
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     auto device = std::make_unique<AndroidDevice>(stream, request);
     *result = device->open();
+    if (*result == AUD_IO_ERROR_NO_DEVICE) *gone = device->missing();
     if (*result != AUD_OK) return nullptr;
     return device;
   }

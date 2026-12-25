@@ -109,10 +109,44 @@ stream.notifications
 stream.start();
 ```
 
+Ein Stream spielt auf einem gewählten Gerät, und eine Map führt die Kanäle
+seiner Busse zu den Kanälen des Geräts:
+
+```dart
+final interface = session.devices.firstWhere((d) => d.maxOutputChannels >= 4);
+final stream = session.open(
+  AudIoStreamConfig(
+    outputDeviceId: interface.id,
+    outputBuses: const [2, 2],
+    // The second bus on the channels 3 and 4; both count from 0.
+    outputMap: AudChannelMap.stacked(
+      const [2, 2],
+    ).withBus(1, channels: 2, first: 2),
+  ),
+  render: render, // gets two buses of two channels
+);
+stream.start();
+stream.setOutputMap(AudChannelMap.stacked(const [2, 2])); // both on 1 and 2
+stream.setDevices(output: null); // the default device
+print(stream.format.outputFellBack); // true when the chosen device went
+```
+
+Wahl und Map dürfen sich ändern, während der Stream spielt. Verschwindet ein
+Gerät, übernimmt das Standardgerät, nur in dieser Richtung; von selbst kehrt der
+Stream nicht zurück. Kanäle, die das Gerät nicht hat, bleiben still.
+
+| Plattform | Ausgang wählbar | Eingang wählbar | Kanäle | Wahl und Map getestet auf |
+| --- | --- | --- | --- | --- |
+| iOS | nein, das System wählt (`choosesOutput`) | ja | so viele, wie die Map braucht und die Route hat | nicht getestet |
+| Android | ja | ja | zwei; mehr auf einem gewählten Gerät, so viele, wie die Map braucht | nicht getestet |
+| macOS | ja | ja | alle des Geräts, bis 32 | zwei Kanäle: Lautsprecher eines MacBook Pro und ein Hauptgerät (Aggregate); mehr: nicht getestet |
+| Windows | ja | ja | alle des Geräts, bis 32 | nicht getestet |
+
 Die Beispiel-App in [`example`](example) listet die Geräte, spielt einen
-Sinus, hört den Eingang mit und misst die Latenz eines Geräts mit
-`AudIoProbe`; ihr Integrationstest läuft auf Simulatoren, Emulatoren und
-Geräten.
+Sinus auf einem Kanal oder allen Kanälen eines gewählten Geräts, hört den
+Eingang mit und misst die Latenz eines Geräts mit `AudIoProbe`; ihr
+Integrationstest läuft auf Simulatoren, Emulatoren und Geräten. Auf einem Mac
+wechselt er auch zwischen den eingebauten und den USB-Ausgängen, ohne Ton.
 
 ## Grenzen
 
@@ -156,6 +190,12 @@ Geräten.
 - `startPosition` lässt die Uhr eines Streams an einer gegebenen
   Sample-Position beginnen, für einen Stream, der den Platz eines anderen
   einnimmt.
+- Ein Gerät mit mehr als zwei Kanälen wird auf macOS und Windows ganz geöffnet,
+  und der Stream zählt dessen Kanäle selbst: Der dritte Kanal klingt nie in den
+  ersten beiden. iOS und Android werden um die Kanäle gebeten, die die Map
+  braucht.
+- Der Audio-Thread führt die Map aus. Eine neue kommt über eine lock-freie Queue
+  und übernimmt mit einer Blende von 5 ms.
 - Unter iOS folgen Kategorie und Modus der Session den offenen Streams:
   Wiedergabe und Aufnahme, solange einer einen Eingang hat, Wiedergabe, sobald
   der letzte schloss.

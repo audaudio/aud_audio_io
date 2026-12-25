@@ -105,10 +105,44 @@ stream.notifications
 stream.start();
 ```
 
-The example app in [`example`](example) lists the devices, plays a sine,
-monitors the input and measures the latency of a device with
-`AudIoProbe`; its integration test runs on simulators, emulators and
-devices.
+A stream plays on a chosen device, and a map leads the channels of its buses to
+the channels of the device:
+
+```dart
+final interface = session.devices.firstWhere((d) => d.maxOutputChannels >= 4);
+final stream = session.open(
+  AudIoStreamConfig(
+    outputDeviceId: interface.id,
+    outputBuses: const [2, 2],
+    // The second bus on the channels 3 and 4; both count from 0.
+    outputMap: AudChannelMap.stacked(
+      const [2, 2],
+    ).withBus(1, channels: 2, first: 2),
+  ),
+  render: render, // gets two buses of two channels
+);
+stream.start();
+stream.setOutputMap(AudChannelMap.stacked(const [2, 2])); // both on 1 and 2
+stream.setDevices(output: null); // the default device
+print(stream.format.outputFellBack); // true when the chosen device went
+```
+
+A choice and a map may change while the stream plays. A device that goes gives
+way to the default one, in its direction only, and is not taken again by itself.
+Channels the device does not have stay silent.
+
+| Platform | Output chosen | Input chosen | Channels | Choice and map tested on |
+| --- | --- | --- | --- | --- |
+| iOS | no, by the system (`choosesOutput`) | yes | as many as the map needs and the route has | not tested |
+| Android | yes | yes | two; more on a chosen device, as many as the map needs | not tested |
+| macOS | yes | yes | all of the device, up to 32 | two channels: the speakers of a MacBook Pro and an aggregate device; more: not tested |
+| Windows | yes | yes | all of the device, up to 32 | not tested |
+
+The example app in [`example`](example) lists the devices, plays a sine on
+one channel or all of a chosen device, monitors the input and measures the
+latency of a device with `AudIoProbe`; its integration test runs on
+simulators, emulators and devices. On a Mac it also changes between the
+built-in and the USB outputs, without a sound.
 
 ## Limitations
 
@@ -148,6 +182,11 @@ devices.
   its own, like those of the package, opts out with `followFormat`.
 - `startPosition` starts the clock of a stream at a given sample position, for a
   stream that takes the place of another.
+- A device of more than two channels is opened whole on macOS and Windows and
+  the stream counts its channels itself: channel 3 of a bus never sounds in the
+  first two. iOS and Android are asked for the channels the map needs.
+- The audio thread carries a map out. A new one arrives through a lock-free
+  queue and takes over with a fade of 5 ms.
 - On iOS the category and the mode of the session follow the open streams: play
   and record while one has an input, playback once the last one closed.
 - The audio thread posts notifications into a lock-free queue; a

@@ -6,7 +6,9 @@
 
 import 'dart:typed_data';
 
+import 'aud_channel_map.dart';
 import 'aud_io_counters.dart';
+import 'aud_io_exception.dart';
 import 'aud_io_notification.dart';
 import 'aud_io_session.dart';
 import 'aud_io_state.dart';
@@ -68,6 +70,32 @@ abstract interface class AudIoStream {
   /// of [generation]; it renders again from the next block.
   void acknowledge(int generation);
 
+  /// Changes the devices while the stream plays; null is the default device,
+  /// which the stream then follows. The stream keeps its clock, which jumps
+  /// by the gap, and reports [AudIoNotificationType.recovered] or
+  /// [AudIoNotificationType.formatChanged] as after a loss, also when the
+  /// devices are the ones it has. Of several calls in a row the last holds.
+  ///
+  /// Throws an [AudIoException] for a device that is not there - on iOS for
+  /// any output but the current one, which the system routes - and for one of
+  /// a direction the stream lacks; the stream plays on then.
+  void setDevices({String? output, String? input});
+
+  /// Replaces the device channels of the output buses. While the stream
+  /// plays it fades to the new map over 5 ms; of several calls in a row the
+  /// last holds.
+  ///
+  /// Throws an [AudIoException] for a stream without
+  /// `AudIoStreamConfig.outputBuses`, and for a map with a channel its bus
+  /// does not have, with a route that is there twice or with more than
+  /// [AudChannelMap.maxRoutes]; the old map stays then.
+  void setOutputMap(AudChannelMap map);
+
+  /// Replaces the device channels of the input buses, as [setOutputMap] does
+  /// for the output. An input channel records one device channel: a map that
+  /// gives it two is refused.
+  void setInputMap(AudChannelMap map);
+
   /// Zeroes the counters.
   void resetCounters();
 
@@ -77,7 +105,8 @@ abstract interface class AudIoStream {
 
   /// Runs one callback of a null device with the manual clock: [frames]
   /// frames at [hostTimeNs] with the interleaved [input], or the loop of
-  /// the null device without one; returns the interleaved output.
+  /// the null device without one; returns the interleaved output, both with
+  /// the channels of the device.
   Float32List debugProcess({
     required int frames,
     required int hostTimeNs,

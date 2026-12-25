@@ -240,6 +240,49 @@ void main() {
         expect(native.max_frames, 0);
         expect(native.flags, 0);
         expect(native.render_user, nullptr);
+        expect(native.num_output_buses, 0);
+        expect(native.num_input_buses, 0);
+        expect(native.num_output_routes, 0);
+        expect(native.num_input_routes, 0);
+      });
+    });
+
+    test('writes the buses and their maps', () {
+      using((arena) {
+        final config = AudIoStreamConfig(
+          direction: AudIoDirection.duplex,
+          outputBuses: const [2, 1],
+          inputBuses: const [1],
+          outputMap: AudChannelMap.stacked(const [2, 1]),
+        );
+        final native = config
+            .toNative(arena, render: AudIoStreamFfi.sineRender)
+            .ref;
+        expect(native.num_output_buses, 2);
+        expect(native.output_bus_channels[0], 2);
+        expect(native.output_bus_channels[1], 1);
+        expect(native.num_output_routes, 4);
+        expect(native.output_routes[3].bus, 1);
+        expect(native.output_routes[3].bus_channel, 0);
+        expect(native.output_routes[3].device_channel, 1);
+        expect(native.num_input_buses, 1);
+        expect(native.input_bus_channels[0], 1);
+        // Without a map one bus behind the other.
+        expect(native.num_input_routes, 1);
+        expect(native.input_routes[0].device_channel, 0);
+
+        final other = config
+            .toNative(
+              arena,
+              render: AudIoStreamFfi.sineRender,
+              outputMap: const AudChannelMap([]),
+              inputMap: const AudChannelMap([
+                AudChannelRoute(bus: 0, busChannel: 0, deviceChannel: 4),
+              ]),
+            )
+            .ref;
+        expect(other.num_output_routes, 0);
+        expect(other.input_routes[0].device_channel, 4);
       });
     });
   });
@@ -259,7 +302,10 @@ void main() {
         ..generation = 3
         ..performance_mode = bindings.AUD_IO_PERFORMANCE_LOW_LATENCY
         ..exclusive = 1
-        ..time_source = AUD_TIME_SOURCE_HARDWARE;
+        ..time_source = AUD_TIME_SOURCE_HARDWARE
+        ..device_output_channels = 8
+        ..device_input_channels = 6
+        ..fell_back = bindings.AUD_IO_INPUT;
       AudIoNativeString.write(native.ref.output_device_id, 128, '3');
       AudIoNativeString.write(native.ref.input_device_id, 128, '4');
       AudIoNativeString.write(native.ref.backend, 64, 'oboe/aaudio');
@@ -278,6 +324,10 @@ void main() {
       expect(format.outputDeviceId, '3');
       expect(format.inputDeviceId, '4');
       expect(format.backend, 'oboe/aaudio');
+      expect(format.deviceOutputChannels, 8);
+      expect(format.deviceInputChannels, 6);
+      expect(format.outputFellBack, isFalse);
+      expect(format.inputFellBack, isTrue);
       expect(format.bufferDuration, const Duration(milliseconds: 4));
       expect(
         format.toString(),

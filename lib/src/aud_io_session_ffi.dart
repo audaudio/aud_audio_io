@@ -6,6 +6,7 @@
 
 import 'dart:async';
 import 'dart:ffi';
+import 'dart:io';
 
 import 'package:aud_audio_core/aud_audio_core_bindings.dart' as core;
 import 'package:ffi/ffi.dart';
@@ -150,6 +151,13 @@ class AudIoSessionFfi implements AudIoSession {
   Stream<List<AudIoDevice>> get deviceChanges => notifications
       .where((n) => n.type == AudIoNotificationType.devicesChanged)
       .map((_) => devices);
+
+  /// Whether a stream can be told which output it plays on. False on iOS,
+  /// where the system routes the output and the user changes it in the
+  /// Control Center; an input can be chosen everywhere.
+  @override
+  bool get choosesOutput =>
+      platform.choosesOutput() ?? !(Platform.isIOS && backendName != 'null');
 
   /// The microphone permission.
   @override

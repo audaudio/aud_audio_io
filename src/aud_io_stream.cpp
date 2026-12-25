@@ -21,10 +21,13 @@
 #include <deque>
 #include <mutex>
 #include <new>
+#include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include "aud_clock.h"
+#include "aud_io_channel_map.hpp"
 #include "aud_io_internal.hpp"
 #include "aud_semaphore.hpp"
 #include "aud_spsc_queue.hpp"
@@ -171,14 +174,16 @@ struct Realtime {
   void* user = nullptr;
   double sampleRate = 0;
   uint32_t maxFrames = 0;
-  uint32_t outputChannels = 0;
+  uint32_t outputChannels = 0;  // of all buses
   uint32_t inputChannels = 0;
+  uint32_t deviceOutputs = 0;  // of a frame in the callback
+  uint32_t deviceInputs = 0;
   std::vector<float> outputPlanes;
   std::vector<float> inputPlanes;
   std::vector<float*> outputPointers;
   std::vector<float*> inputPointers;
-  AudAudioBus outputBus{};
-  AudAudioBus inputBus{};
+  std::vector<AudAudioBus> outputBuses;
+  std::vector<AudAudioBus> inputBuses;
   int64_t position = 0;    // the sample position of the next block
   int64_t startPosition = 0;  // that of the first block
   int64_t nextHostNs = 0;  // where the next block starts in host time
@@ -244,6 +249,10 @@ struct AudIoStream {
   std::unique_ptr<aud_io::Device> device;
   aud_io::DeviceFormat format;
   bool opened = false;  // a device was open once; formats compare from then
+  uint32_t fellBack = 0;  // the directions whose chosen device went
+  // The channels Backend::channelsFor named when the device opened.
+  uint32_t askedOutputs = 0;
+  uint32_t askedInputs = 0;
   bool interrupted = false;
   uint64_t xrunBase = 0;   // the xruns of closed devices
   uint64_t xrunReset = 0;  // the xruns at the last reset
@@ -253,6 +262,8 @@ struct AudIoStream {
   std::atomic<uint64_t> sessionDroppedReset{0};
 
   Realtime rt;
+  aud_io::ChannelMap outputMap;
+  aud_io::ChannelMap inputMap;
   Counters counters;
   aud_io::Placement placement;
   TimeCell lastTime;
@@ -325,8 +336,8 @@ AudIoNotification streamNotification(AudIoStream* stream, uint32_t type,
   AudIoNotification notification = makeNotification(type, stream->id, reason);
   notification.generation = stream->generation.load(std::memory_order_relaxed);
   notification.sample_rate = stream->format.sampleRate;
-  notification.output_channels = stream->format.outputChannels;
-  notification.input_channels = stream->format.inputChannels;
+  notification.output_channels = stream->rt.outputChannels;
+  notification.input_channels = stream->rt.inputChannels;
   return notification;
 }
 
@@ -378,23 +389,36 @@ void clearBus(const std::vector<float*>& channels,
   }
 }
 
-// Copies `frames` interleaved frames into the planes of `channels`.
-void deinterleave(const float* interleaved, const std::vector<float*>& channels,
+// Copies `frames` interleaved frames of `stride` device channels into the
+// planes of `channels`, each from the device channel of its number; one the
+// device does not have is silent.
+void deinterleave(const float* interleaved, size_t stride,
+                  const std::vector<float*>& channels,
                   uint32_t frames) AUD_NONBLOCKING {
-  const size_t stride = channels.size();
-  for (size_t c = 0; c < stride; ++c) {
+  for (size_t c = 0; c < channels.size(); ++c) {
     float* plane = channels[c];
+    if (c >= stride) {
+      std::memset(plane, 0, sizeof(float) * frames);
+      continue;
+    }
     for (uint32_t f = 0; f < frames; ++f) plane[f] = interleaved[f * stride + c];
   }
 }
 
-// Copies `frames` frames of the planes of `channels` into interleaved
-// memory.
+// Copies `frames` frames of the planes of `channels` into interleaved memory
+// of `stride` device channels, each to the device channel of its number; a
+// single channel plays on the first two. A device channel without a plane is
+// silent, a plane without a device channel is left out.
 void interleave(const std::vector<float*>& channels, float* interleaved,
-                uint32_t frames) AUD_NONBLOCKING {
-  const size_t stride = channels.size();
+                size_t stride, uint32_t frames) AUD_NONBLOCKING {
   for (size_t c = 0; c < stride; ++c) {
-    const float* plane = channels[c];
+    const float* plane = c < channels.size() ? channels[c]
+                         : c == 1 && channels.size() == 1 ? channels[0]
+                                                          : nullptr;
+    if (plane == nullptr) {
+      for (uint32_t f = 0; f < frames; ++f) interleaved[f * stride + c] = 0;
+      continue;
+    }
     for (uint32_t f = 0; f < frames; ++f) interleaved[f * stride + c] = plane[f];
   }
 }
@@ -518,7 +542,7 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
   // After a change of the format the renderer waits for its prepare.
   if (stream->acknowledged.load(std::memory_order_acquire) !=
       stream->generation.load(std::memory_order_acquire)) {
-    silence(output, frames, rt.outputChannels);
+    silence(output, frames, rt.deviceOutputs);
     bump(counters.held, uint64_t{1});
     streamTime.frames = frames;
     streamTime.sample_position = rt.position;
@@ -526,14 +550,20 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
     stream->lastTime.store(streamTime);
     rt.position += frames;
   } else {
-    const uint32_t numInputBuses = rt.inputChannels > 0 ? 1 : 0;
-    const uint32_t numOutputBuses = rt.outputChannels > 0 ? 1 : 0;
+    const uint32_t numInputBuses = static_cast<uint32_t>(rt.inputBuses.size());
+    const uint32_t numOutputBuses =
+        static_cast<uint32_t>(rt.outputBuses.size());
     uint32_t done = 0;
     while (done < frames) {
       const uint32_t block = std::min(rt.maxFrames, frames - done);
       if (numInputBuses > 0 && input != nullptr) {
-        deinterleave(input + size_t{done} * rt.inputChannels,
-                     rt.inputPointers, block);
+        const float* captured = input + size_t{done} * rt.deviceInputs;
+        if (stream->inputMap.used()) {
+          stream->inputMap.fromDevice(captured, rt.deviceInputs,
+                                      rt.inputPointers, block);
+        } else {
+          deinterleave(captured, rt.deviceInputs, rt.inputPointers, block);
+        }
       } else if (numInputBuses > 0) {
         clearBus(rt.inputPointers, block);
       }
@@ -550,8 +580,9 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
       request.frames = block;
       request.num_input_buses = numInputBuses;
       request.num_output_buses = numOutputBuses;
-      request.inputs = numInputBuses > 0 ? &rt.inputBus : nullptr;
-      request.outputs = numOutputBuses > 0 ? &rt.outputBus : nullptr;
+      request.inputs = numInputBuses > 0 ? rt.inputBuses.data() : nullptr;
+      request.outputs =
+          numOutputBuses > 0 ? rt.outputBuses.data() : nullptr;
       request.time = &streamTime;
       const int32_t result = rt.render(rt.user, &request);
       bump(counters.renders, uint64_t{1});
@@ -567,8 +598,13 @@ void streamProcess(AudIoStream* stream, const float* input, float* output,
         rt.renderFailing = false;
       }
       if (output != nullptr && numOutputBuses > 0) {
-        interleave(rt.outputPointers,
-                   output + size_t{done} * rt.outputChannels, block);
+        float* played = output + size_t{done} * rt.deviceOutputs;
+        if (stream->outputMap.used()) {
+          stream->outputMap.toDevice(rt.outputPointers, played,
+                                     rt.deviceOutputs, block);
+        } else {
+          interleave(rt.outputPointers, played, rt.deviceOutputs, block);
+        }
       }
       stream->lastTime.store(streamTime);
       rt.position += block;
@@ -585,57 +621,110 @@ namespace {
 // ............................................................................
 // Devices
 
+// Whether `map` takes the routes.
+bool takes(const ChannelMap& map, const AudIoChannelRoute* routes,
+           uint32_t count, bool input) {
+  return ChannelMap::valid(map.widths().data(),
+                           static_cast<uint32_t>(map.widths().size()), routes,
+                           count, input);
+}
+
+// Allocates the planes of buses of `widths` channels, `maxFrames` frames
+// each, and points the buses to them.
+void prepareBuses(const std::vector<uint32_t>& widths, uint32_t maxFrames,
+                  std::vector<float>& planes, std::vector<float*>& pointers,
+                  std::vector<AudAudioBus>& buses) {
+  size_t channels = 0;
+  for (const uint32_t width : widths) channels += width;
+  planes.assign(channels * maxFrames, 0.0f);
+  pointers.resize(channels);
+  for (size_t c = 0; c < channels; ++c) {
+    pointers[c] = planes.data() + c * maxFrames;
+  }
+  buses.clear();
+  size_t first = 0;
+  for (const uint32_t width : widths) {
+    buses.push_back({sizeof(AudAudioBus), width, pointers.data() + first});
+    first += width;
+  }
+}
+
+// The widths of the buses of one direction on a device opened with `opened`
+// channels: those of the map, or one bus of the channels asked for.
+std::vector<uint32_t> busWidths(const ChannelMap& map, uint32_t asked,
+                                uint32_t opened) {
+  if (opened == 0) return {};
+  if (map.used()) return map.widths();
+  return {busChannels(asked, opened)};
+}
+
 // Sizes the planar buffers for the format; no callback runs.
 void prepareRealtime(AudIoStream* stream, const DeviceFormat& format) {
   Realtime& rt = stream->rt;
   rt.sampleRate = format.sampleRate;
-  rt.outputChannels =
+  rt.deviceOutputs =
       (stream->direction & AUD_IO_OUTPUT) != 0 ? format.outputChannels : 0;
-  rt.inputChannels =
+  rt.deviceInputs =
       (stream->direction & AUD_IO_INPUT) != 0 ? format.inputChannels : 0;
-  rt.outputPlanes.assign(size_t{rt.outputChannels} * rt.maxFrames, 0.0f);
-  rt.inputPlanes.assign(size_t{rt.inputChannels} * rt.maxFrames, 0.0f);
-  rt.outputPointers.resize(rt.outputChannels);
-  rt.inputPointers.resize(rt.inputChannels);
-  for (uint32_t c = 0; c < rt.outputChannels; ++c) {
-    rt.outputPointers[c] = rt.outputPlanes.data() + size_t{c} * rt.maxFrames;
-  }
-  for (uint32_t c = 0; c < rt.inputChannels; ++c) {
-    rt.inputPointers[c] = rt.inputPlanes.data() + size_t{c} * rt.maxFrames;
-  }
-  rt.outputBus = {sizeof(AudAudioBus), rt.outputChannels,
-                  rt.outputPointers.data()};
-  rt.inputBus = {sizeof(AudAudioBus), rt.inputChannels,
-                 rt.inputPointers.data()};
+  prepareBuses(busWidths(stream->outputMap, stream->request.outputChannels,
+                         rt.deviceOutputs),
+               rt.maxFrames, rt.outputPlanes, rt.outputPointers,
+               rt.outputBuses);
+  prepareBuses(busWidths(stream->inputMap, stream->request.inputChannels,
+                         rt.deviceInputs),
+               rt.maxFrames, rt.inputPlanes, rt.inputPointers, rt.inputBuses);
+  rt.outputChannels = static_cast<uint32_t>(rt.outputPointers.size());
+  rt.inputChannels = static_cast<uint32_t>(rt.inputPointers.size());
+  stream->outputMap.prepare(format.sampleRate);
+  stream->inputMap.prepare(format.sampleRate);
 }
 
 // Opens the device of the stream; the control lock is held and no device is
 // open. With `fallBack` a requested device that is gone gives way to the
-// default device. Sets `changed` when the rate or the channels differ from
+// default device of its direction; the other direction keeps its own. Sets
+// `changed` when the rate or the channels differ from
 // the device before.
 int32_t openDevice(AudIoStream* stream, bool fallBack, bool* changed) {
   Backend& backend = *stream->session->backend;
+  DeviceRequest& request = stream->request;
   int32_t result = AUD_OK;
-  std::unique_ptr<Device> device =
-      backend.open(stream->request, stream, &result);
-  if (device == nullptr && result == AUD_IO_ERROR_NO_DEVICE && fallBack &&
-      (!stream->request.outputId.empty() ||
-       !stream->request.inputId.empty())) {
-    stream->request.outputId.clear();
-    stream->request.inputId.clear();
-    device = backend.open(stream->request, stream, &result);
+  std::unique_ptr<Device> device;
+  // Once per direction at most: a backend may tell of one after the other.
+  while (true) {
+    uint32_t gone = 0;
+    device = backend.open(request, stream, &result, &gone);
+    if (device != nullptr || result != AUD_IO_ERROR_NO_DEVICE || !fallBack) {
+      break;
+    }
+    uint32_t cleared = 0;
+    if ((gone & AUD_IO_OUTPUT) != 0 && !request.outputId.empty()) {
+      request.outputId.clear();
+      cleared |= AUD_IO_OUTPUT;
+    }
+    if ((gone & AUD_IO_INPUT) != 0 && !request.inputId.empty()) {
+      request.inputId.clear();
+      cleared |= AUD_IO_INPUT;
+    }
+    if (cleared == 0) break;
+    stream->fellBack |= cleared;
   }
   if (device == nullptr) return result < 0 ? result : AUD_IO_ERROR_DEVICE;
   const DeviceFormat& format = device->format();
+  const uint32_t outputsBefore = stream->rt.outputChannels;
+  const uint32_t inputsBefore = stream->rt.inputChannels;
+  prepareRealtime(stream, format);
+  // The render function sees the rate and its buses: a device with more or
+  // fewer channels under the same bus is no new format.
   const bool differs =
       stream->opened && (format.sampleRate != stream->format.sampleRate ||
-                         format.outputChannels != stream->format.outputChannels ||
-                         format.inputChannels != stream->format.inputChannels);
+                         stream->rt.outputChannels != outputsBefore ||
+                         stream->rt.inputChannels != inputsBefore);
   if (changed != nullptr) *changed = differs;
-  prepareRealtime(stream, format);
   stream->format = format;
   stream->device = std::move(device);
   stream->opened = true;
+  stream->askedOutputs = backend.channelsFor(request, true);
+  stream->askedInputs = backend.channelsFor(request, false);
   if (differs) {
     const uint32_t generation =
         stream->generation.fetch_add(1, std::memory_order_acq_rel) + 1;
@@ -658,6 +747,8 @@ void closeDevice(AudIoStream* stream) {
 int32_t startDevice(AudIoStream* stream, int64_t causeNs) {
   const int32_t active = stream->session->backend->activate();
   if (active < 0) return active;
+  stream->outputMap.settle();
+  stream->inputMap.settle();
   stream->rt.restarted = true;
   stream->rt.causeNs = causeNs;
   const int32_t result = stream->device->start();
@@ -754,7 +845,15 @@ void handleRecovery(AudIoStream* stream, uint32_t reason, int64_t causeNs,
          streamNotification(stream, AUD_IO_NOTIFY_DISCONNECTED, reason));
   }
   closeDevice(stream);
-  if (stream->interrupted) return;  // reopened when the interruption ends
+  if (stream->interrupted) {
+    // Reopened when the interruption ends. Who asked for it hears that it
+    // waits; a stream that is stopped tells nothing else.
+    if (reason == AUD_IO_REASON_REQUEST) {
+      post(stream->session,
+           streamNotification(stream, AUD_IO_NOTIFY_INTERRUPTED, reason));
+    }
+    return;
+  }
   stream->state.store(AUD_IO_STATE_RECOVERING, std::memory_order_release);
   reopen(stream, control, causeNs);
 }
@@ -779,7 +878,11 @@ void handleInterruptEnd(AudIoStream* stream) {
   if (!stream->interrupted) return;
   stream->interrupted = false;
   if (!stream->wantRunning.load(std::memory_order_acquire)) {
-    if (stream->state.load(std::memory_order_acquire) ==
+    if (stream->device == nullptr) {
+      // Closed meanwhile, for a choice or a loss; it opens and stays stopped.
+      stream->state.store(AUD_IO_STATE_RECOVERING, std::memory_order_release);
+      reopen(stream, control, nowNs());
+    } else if (stream->state.load(std::memory_order_acquire) ==
         AUD_IO_STATE_INTERRUPTED) {
       stream->state.store(AUD_IO_STATE_STOPPED, std::memory_order_release);
     }
@@ -887,18 +990,64 @@ void drainRealtime(AudIoStream* stream, std::vector<Pending>& out) {
   while (stream->realtimeQueue.pop(pending)) out.push_back(pending);
 }
 
+// Where the struct of a caller of API 3 and of API 4 ends.
+constexpr size_t kConfigSizeApi3 = offsetof(AudIoStreamConfig, start_position);
+constexpr size_t kConfigSizeApi4 =
+    offsetof(AudIoStreamConfig, num_output_buses);
+
 // The struct of a caller of API 3 ends before the start position.
 int64_t startPosition(const AudIoStreamConfig* config) {
-  return config->struct_size < sizeof(AudIoStreamConfig)
-             ? 0
-             : config->start_position;
+  return config->struct_size < kConfigSizeApi4 ? 0 : config->start_position;
+}
+
+// Whether the buses and the routes of a configuration hold; the struct of a
+// caller of API 4 ends before them.
+bool validMaps(const AudIoStreamConfig* config) {
+  if (config->struct_size < sizeof(AudIoStreamConfig)) return true;
+  const bool output = (config->direction & AUD_IO_OUTPUT) != 0;
+  const bool input = (config->direction & AUD_IO_INPUT) != 0;
+  if (config->num_output_buses > 0 &&
+      (!output || !ChannelMap::valid(
+                      config->output_bus_channels, config->num_output_buses,
+                      config->output_routes, config->num_output_routes,
+                      false))) {
+    return false;
+  }
+  return config->num_input_buses == 0 ||
+         (input && ChannelMap::valid(
+                       config->input_bus_channels, config->num_input_buses,
+                       config->input_routes, config->num_input_routes, true));
+}
+
+// Takes the maps of a valid configuration into a stream before it opens.
+void takeMaps(AudIoStream* stream, const AudIoStreamConfig* config) {
+  if (config->struct_size < sizeof(AudIoStreamConfig)) return;
+  DeviceRequest& request = stream->request;
+  if (config->num_output_buses > 0) {
+    stream->outputMap.setBuses(config->output_bus_channels,
+                               config->num_output_buses);
+    stream->outputMap.publish(config->output_routes,
+                              config->num_output_routes);
+    request.outputChannels = AUD_IO_MAX_CHANNELS;
+    request.outputReach = ChannelMap::reachOf(
+        config->output_routes, config->num_output_routes, false);
+  }
+  if (config->num_input_buses > 0) {
+    stream->inputMap.setBuses(config->input_bus_channels,
+                              config->num_input_buses);
+    stream->inputMap.publish(config->input_routes, config->num_input_routes);
+    request.inputChannels = AUD_IO_MAX_CHANNELS;
+    request.inputReach = ChannelMap::reachOf(
+        config->input_routes, config->num_input_routes, true);
+  }
 }
 
 bool validConfig(const AudIoStreamConfig* config) {
   if (config == nullptr) return false;
-  // The struct of API 3 or a whole one, nothing between them.
+  // The struct of API 3, of API 4 or a whole one, nothing between them.
   if (config->struct_size < sizeof(AudIoStreamConfig) &&
-      config->struct_size != offsetof(AudIoStreamConfig, start_position)) {
+      config->struct_size != kConfigSizeApi3 &&
+      config->struct_size != kConfigSizeApi4) {
     return false;
   }
   if (config->render == nullptr || startPosition(config) < 0) return false;
@@ -910,7 +1059,8 @@ bool validConfig(const AudIoStreamConfig* config) {
       config->input_channels > AUD_IO_MAX_CHANNELS ||
       config->max_frames > kMaxMaxFrames ||
       config->buffer_frames > kMaxMaxFrames ||
-      config->performance_mode > AUD_IO_PERFORMANCE_POWER_SAVING) {
+      config->performance_mode > AUD_IO_PERFORMANCE_POWER_SAVING ||
+      !validMaps(config)) {
     return false;
   }
   return config->sample_rate == 0 ||
@@ -1141,6 +1291,7 @@ AUD_EXPORT AudIoStream* aud_io_stream_open(AudIoSession* session,
       config->max_frames > 0 ? config->max_frames : aud_io::kDefaultMaxFrames;
   request.performanceMode = config->performance_mode;
   request.flags = config->flags;
+  aud_io::takeMaps(stream, config);
   stream->rt.render = config->render;
   stream->rt.user = config->render_user;
   stream->rt.maxFrames = request.maxFrames;
@@ -1239,6 +1390,93 @@ AUD_EXPORT int32_t aud_io_stream_stop(AudIoStream* stream) {
   return AUD_OK;
 }
 
+AUD_EXPORT int32_t aud_io_stream_set_devices(
+    AudIoStream* stream, const char* output_device_id,
+    const char* input_device_id, const AudIoChannelRoute* output_routes,
+    uint32_t num_output_routes, const AudIoChannelRoute* input_routes,
+    uint32_t num_input_routes) {
+  if (stream == nullptr) return AUD_ERROR_INVALID_ARGUMENT;
+  if ((output_routes != nullptr &&
+       !aud_io::takes(stream->outputMap, output_routes, num_output_routes,
+                      false)) ||
+      (input_routes != nullptr &&
+       !aud_io::takes(stream->inputMap, input_routes, num_input_routes,
+                      true))) {
+    return AUD_ERROR_INVALID_ARGUMENT;
+  }
+  const std::string output = output_device_id != nullptr ? output_device_id : "";
+  const std::string input = input_device_id != nullptr ? input_device_id : "";
+  aud_io::Backend& backend = *stream->session->backend;
+  for (const auto& [id, direction] :
+       {std::pair{&output, uint32_t{AUD_IO_OUTPUT}},
+        std::pair{&input, uint32_t{AUD_IO_INPUT}}}) {
+    if (id->empty()) continue;
+    if ((stream->direction & direction) == 0) return AUD_ERROR_INVALID_ARGUMENT;
+    const int32_t found = backend.find(*id, direction);
+    if (found < 0) return found;
+  }
+  if (output_routes != nullptr) {
+    stream->outputMap.publish(output_routes, num_output_routes);
+  }
+  if (input_routes != nullptr) {
+    stream->inputMap.publish(input_routes, num_input_routes);
+  }
+  {
+    // Together: a device never opens with what the routes of another reach.
+    std::lock_guard<std::mutex> control(stream->control);
+    aud_io::DeviceRequest& request = stream->request;
+    request.outputId = output;
+    request.inputId = input;
+    if (output_routes != nullptr) {
+      request.outputReach =
+          aud_io::ChannelMap::reachOf(output_routes, num_output_routes, false);
+    }
+    if (input_routes != nullptr) {
+      request.inputReach =
+          aud_io::ChannelMap::reachOf(input_routes, num_input_routes, true);
+    }
+    stream->fellBack = 0;
+  }
+  aud_io::requestRecovery(stream, AUD_IO_REASON_REQUEST, aud_io::kAnyDevice);
+  return AUD_OK;
+}
+
+AUD_EXPORT int32_t aud_io_stream_set_map(AudIoStream* stream,
+                                         uint32_t direction,
+                                         const AudIoChannelRoute* routes,
+                                         uint32_t count) {
+  if (stream == nullptr ||
+      (direction != AUD_IO_OUTPUT && direction != AUD_IO_INPUT)) {
+    return AUD_ERROR_INVALID_ARGUMENT;
+  }
+  const bool output = direction == AUD_IO_OUTPUT;
+  aud_io::ChannelMap& map = output ? stream->outputMap : stream->inputMap;
+  if (!aud_io::takes(map, routes, count, !output)) {
+    return AUD_ERROR_INVALID_ARGUMENT;
+  }
+  map.publish(routes, count);
+  bool reopens = false;
+  {
+    std::lock_guard<std::mutex> control(stream->control);
+    aud_io::Backend& backend = *stream->session->backend;
+    aud_io::DeviceRequest& request = stream->request;
+    (output ? request.outputReach : request.inputReach) =
+        aud_io::ChannelMap::reachOf(routes, count, !output);
+    // Where the system is asked for channels a route may need more of them
+    // than the device was opened for. One that granted fewer than it was
+    // asked for is not asked again.
+    const uint32_t needed = backend.channelsFor(request, output);
+    reopens = stream->device != nullptr &&
+              needed > (output ? stream->askedOutputs : stream->askedInputs) &&
+              needed > (output ? stream->format.outputChannels
+                              : stream->format.inputChannels);
+  }
+  if (reopens) {
+    aud_io::requestRecovery(stream, AUD_IO_REASON_REQUEST, aud_io::kAnyDevice);
+  }
+  return AUD_OK;
+}
+
 AUD_EXPORT int32_t aud_io_stream_state(AudIoStream* stream) {
   if (stream == nullptr) return AUD_ERROR_INVALID_ARGUMENT;
   return stream->state.load(std::memory_order_acquire);
@@ -1250,8 +1488,11 @@ AUD_EXPORT int32_t aud_io_stream_id(AudIoStream* stream) {
 
 AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
                                         AudIoStreamFormat* out) {
-  if (stream == nullptr || out == nullptr ||
-      out->struct_size < sizeof(AudIoStreamFormat)) {
+  // The format of API 4 ends before the channels of the device (API 5); a
+  // caller of API 4 still gets it.
+  constexpr size_t kApi4Size =
+      offsetof(AudIoStreamFormat, device_output_channels);
+  if (stream == nullptr || out == nullptr || out->struct_size < kApi4Size) {
     return AUD_ERROR_INVALID_ARGUMENT;
   }
   std::lock_guard<std::mutex> control(stream->control);
@@ -1267,12 +1508,15 @@ AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
   out->performance_mode = format.performanceMode;
   out->exclusive = format.exclusive ? 1 : 0;
   out->time_source = format.timeSource;
-  out->reserved = 0;
+  out->fell_back = stream->fellBack;
   aud_io::copyString(out->output_device_id, sizeof(out->output_device_id),
                      format.outputId);
   aud_io::copyString(out->input_device_id, sizeof(out->input_device_id),
                      format.inputId);
   aud_io::copyString(out->backend, sizeof(out->backend), format.backend);
+  if (out->struct_size < sizeof(AudIoStreamFormat)) return AUD_OK;
+  out->device_output_channels = stream->rt.deviceOutputs;
+  out->device_input_channels = stream->rt.deviceInputs;
   return AUD_OK;
 }
 

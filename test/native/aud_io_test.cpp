@@ -26,26 +26,10 @@
 #include "aud_clock.h"
 #include "aud_test.hpp"
 
-// A test that breaks the realtime contract on purpose tells the
-// RealtimeSanitizer so, unless AUD_TEST_RTSAN_PROBE is set:
-// scripts/test-native.js then checks that the rtsan run catches it.
-#if defined(__has_feature)
-#if __has_feature(realtime_sanitizer)
-#include <sanitizer/rtsan_interface.h>
-#define AUD_TEST_RTSAN_OFF() __rtsan_disable()
-#define AUD_TEST_RTSAN_ON() __rtsan_enable()
-#endif
-#endif
-#ifndef AUD_TEST_RTSAN_OFF
-#define AUD_TEST_RTSAN_OFF()
-#define AUD_TEST_RTSAN_ON()
-#endif
-
 namespace {
 
 constexpr double kRate = 48000;
 constexpr uint32_t kBuffer = 256;  // the null device's default buffer
-constexpr int64_t kNsPerFrame = 20833;  // at 48 kHz, rounded down
 
 int64_t now() { return aud_clock_now_ns(); }
 
@@ -1042,9 +1026,14 @@ AUD_TEST(an_interruption_stops_and_resumes_the_stream) {
   AUD_CHECK(aud_io_null_inject(session, AUD_IO_FAULT_INTERRUPT, 0) == AUD_OK);
   AUD_CHECK(inbox.waitFor(AUD_IO_NOTIFY_RESUMED));
   AUD_CHECK(waitState(stream, AUD_IO_STATE_RUNNING));
-  AudIoNotification started{};
-  AUD_CHECK(inbox.waitFor(AUD_IO_NOTIFY_STARTED, &started));
-  AUD_CHECK(started.value > 0);
+  // The audio thread may tell of its first block before the worker tells of
+  // the end of the interruption.
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_STARTED, 2));
+  int64_t recovery = 0;
+  for (const AudIoNotification& seen : inbox.seen) {
+    if (seen.type == AUD_IO_NOTIFY_STARTED) recovery = seen.value;
+  }
+  AUD_CHECK(recovery > 0);
   AUD_CHECK(countersOf(stream).interruptions == 1);
   // Stopped while interrupted, it stays stopped.
   AUD_CHECK(aud_io_null_inject(session, AUD_IO_FAULT_INTERRUPT, 1) == AUD_OK);

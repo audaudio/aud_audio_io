@@ -9,7 +9,7 @@
 
 // ignore_for_file: constant_identifier_names
 
-const int AUD_IO_API_VERSION = 4;
+const int AUD_IO_API_VERSION = 5;
 const int AUD_IO_BACKEND_NULL = 1;
 const int AUD_IO_BACKEND_PLATFORM = 0;
 const int AUD_IO_DEVICE_ACTIVE = 4;
@@ -32,9 +32,11 @@ const int AUD_IO_FAULT_ROUTE = 9;
 const int AUD_IO_FAULT_SAMPLE_RATE = 2;
 const int AUD_IO_FAULT_XRUN = 5;
 const int AUD_IO_INPUT = 2;
+const int AUD_IO_MAX_BUSES = 16;
 const int AUD_IO_MAX_CHANNELS = 32;
 const int AUD_IO_MAX_ID = 128;
 const int AUD_IO_MAX_NAME = 128;
+const int AUD_IO_MAX_ROUTES = 64;
 const int AUD_IO_MAX_SAMPLE_RATES = 16;
 const int AUD_IO_NOTIFY_DEVICES_CHANGED = 1;
 const int AUD_IO_NOTIFY_DISCONNECTED = 4;

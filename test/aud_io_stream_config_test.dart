@@ -16,6 +16,22 @@ void main() {
       expect(config.performanceMode, AudIoPerformanceMode.lowLatency);
       expect(config.followFormat, isFalse);
       expect(config.startPosition, 0);
+      expect(config.outputBuses, isNull);
+      expect(config.inputBuses, isNull);
+      expect(config.outputMap, isNull);
+      expect(config.inputMap, isNull);
+    });
+
+    test('refuses a map without buses', () {
+      final map = AudChannelMap.consecutive(const [2]);
+      expect(
+        () => AudIoStreamConfig(outputMap: map),
+        throwsA(isA<AssertionError>()),
+      );
+      expect(
+        () => AudIoStreamConfig(inputMap: map),
+        throwsA(isA<AssertionError>()),
+      );
     });
   });
 }

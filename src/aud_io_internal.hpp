@@ -52,9 +52,48 @@ struct DeviceTime {
   uint32_t source = AUD_TIME_SOURCE_NONE;  // of outputNs and inputNs
 };
 
+// The channels a device of `device` channels opens with for a stream that
+// asked for `asked`, 0 for the route's. A device of more than two channels
+// opens whole, in its own order, and the stream counts the channels itself:
+// a backend that is asked for fewer or more blends them by the places of
+// loudspeakers. One of one or two channels opens with one or two, where the
+// backend's conversion between mono and stereo is the one wanted.
+inline uint32_t openedChannels(uint32_t asked, uint32_t device) {
+  if (device > kDefaultChannels) return device;
+  if (asked == 0) return std::max(1u, device);
+  return std::min(asked, kDefaultChannels);
+}
+
+// openedChannels as miniaudio is asked for them: 0 opens a device whole, in
+// the order of the device and without any conversion.
+inline uint32_t askedChannels(uint32_t asked, uint32_t device) {
+  return device > kDefaultChannels ? 0 : openedChannels(asked, device);
+}
+
+// The channels of the bus of a stream that asked for `asked`, 0 for the
+// route's, on a device opened with `opened`.
+inline uint32_t busChannels(uint32_t asked, uint32_t opened) {
+  return asked > 0 ? asked : std::min(opened, kDefaultChannels);
+}
+
+// The channels to ask for where the system does not tell those of a device
+// (Android). `asked` and `reach` as in DeviceRequest, `chosen` whether the
+// stream named the device. Asked for more channels than a device has, the
+// system folds them into the first two; so a map gets more than two on a
+// chosen device only, never on the default one that took its place. An output
+// goes by pairs, for which there are channel masks.
+inline uint32_t reachedChannels(uint32_t asked, uint32_t reach, bool chosen,
+                                bool output) {
+  if (reach == 0) return asked;
+  if (!chosen) return std::min(reach, kDefaultChannels);
+  return output ? (reach + 1) / 2 * 2 : reach;
+}
+
 // What a device got from the backend.
 struct DeviceFormat {
   double sampleRate = 0;
+  // The channels of a frame in the callback, those of the device as it was
+  // opened (openedChannels); 0 for a direction the stream lacks.
   uint32_t outputChannels = 0;
   uint32_t inputChannels = 0;
   uint32_t bufferFrames = 0;
@@ -73,8 +112,14 @@ struct DeviceRequest {
   uint32_t direction = AUD_IO_OUTPUT;
   std::string outputId;  // empty: the default output
   std::string inputId;   // empty: the default input
-  uint32_t outputChannels = 0;  // 0: the route's channels
+  // 0: the route's channels. AUD_IO_MAX_CHANNELS for a direction with a
+  // channel map: all the device has, two of a smaller one.
+  uint32_t outputChannels = 0;
   uint32_t inputChannels = 0;
+  // The channels the routes of a channel map need, at least two for an
+  // output; 0 without a map. For a backend that asks the system for channels.
+  uint32_t outputReach = 0;
+  uint32_t inputReach = 0;
   double sampleRate = 0;  // 0: the device's rate
   uint32_t bufferFrames = 0;
   uint32_t maxFrames = kDefaultMaxFrames;
@@ -140,9 +185,34 @@ class Backend {
   virtual int32_t activate() { return AUD_OK; }
 
   // [control] Opens a device for `stream`; NULL with the reason in `result`.
+  // With AUD_IO_ERROR_NO_DEVICE `gone` names the directions, AUD_IO_OUTPUT
+  // and AUD_IO_INPUT, whose device is not there; it comes in as 0.
   virtual std::unique_ptr<Device> open(const DeviceRequest& request,
-                                       AudIoStream* stream,
-                                       int32_t* result) = 0;
+                                       AudIoStream* stream, int32_t* result,
+                                       uint32_t* gone) = 0;
+
+  // [control] Whether a stream can ask for the device `id` in the direction
+  // `direction`: AUD_OK, or AUD_IO_ERROR_NO_DEVICE. Where Dart lists the
+  // devices, Dart has looked.
+  int32_t find(const std::string& id, uint32_t direction) {
+    std::vector<AudIoDevice> all;
+    const int32_t result = devices(all);
+    if (result == AUD_ERROR_UNSUPPORTED) return AUD_OK;
+    if (result < 0) return result;
+    for (const AudIoDevice& device : all) {
+      if ((device.directions & direction) != 0 && id == device.id) {
+        return AUD_OK;
+      }
+    }
+    return AUD_IO_ERROR_NO_DEVICE;
+  }
+
+  // [control] The channels open() asks the system for in one direction of
+  // `request`, whose channel map needs DeviceRequest::outputReach or
+  // inputReach; 0 when it opens the device whole, whatever the routes.
+  virtual uint32_t channelsFor(const DeviceRequest& request, bool output) {
+    return 0;
+  }
 
   // [control] A stream closed for good, or did not open: its device is gone
   // and no recovery brings it back. What the platform set up for it can go.
@@ -425,8 +495,7 @@ inline bool reopensForRate(const DeviceRequest& request, double opened,
 // Why a stream reopens after `property` of a device it uses changed, an
 // AUD_IO_REASON_*, AUD_IO_REASON_NONE while it keeps running: the device
 // went away or lost a direction of the stream, its rate changed as
-// reopensForRate weighs it, or the channels of a stream that follows the
-// hardware changed, as on iOS.
+// reopensForRate weighs it, or it would open with other channels now.
 inline uint32_t lossOf(uint32_t property, const DeviceProperties& now,
                        const DeviceUse& use, const DeviceRequest& request,
                        const DeviceFormat& format) {
@@ -440,11 +509,11 @@ inline uint32_t lossOf(uint32_t property, const DeviceProperties& now,
   const bool gone =
       (use.output && now.outputs == 0) || (use.input && now.inputs == 0);
   const bool outputs =
-      use.output && request.outputChannels == 0 &&
-      std::min(now.outputs, kDefaultChannels) != format.outputChannels;
+      use.output && openedChannels(request.outputChannels, now.outputs) !=
+                        format.outputChannels;
   const bool inputs =
-      use.input && request.inputChannels == 0 &&
-      std::min(now.inputs, kDefaultChannels) != format.inputChannels;
+      use.input && openedChannels(request.inputChannels, now.inputs) !=
+                       format.inputChannels;
   return gone || outputs || inputs ? AUD_IO_REASON_DEVICE_REMOVED
                                    : AUD_IO_REASON_NONE;
 }
@@ -479,15 +548,27 @@ struct Route {
   double rate = 0;       // the hardware's rate; 0: unknown
   uint32_t outputs = 0;  // the channels per direction
   uint32_t inputs = 0;
+  uint32_t mostOutputs = 0;  // those the route could have; 0: unknown
+  uint32_t mostInputs = 0;
   std::string output;  // the UID of the first port per direction
   std::string input;
 };
 
+// The channels a stream wants the session to have in one direction: those
+// its routes need, with a channel map, not all it could use. A receiver on
+// HDMI stays in stereo for a stream that plays stereo.
+inline uint32_t wantedChannels(uint32_t asked, uint32_t reach) {
+  return reach > 0 ? reach : asked;
+}
+
 // Why a device reopens after the route changed for `why`, an
 // AUD_IO_REASON_*, AUD_IO_REASON_NONE while it keeps running: a stream
-// that follows the hardware reopens for a new rate, as on macOS, or a new
-// channel count, one with input on the new input; iOS moves the output
-// itself, so the output reopens only once the old one is gone.
+// that follows the hardware reopens for a new rate, as on macOS, any stream
+// where the route would open with other channels, one with input on the new
+// input; iOS moves the output itself, so the output reopens only once the
+// old one is gone. The session keeps the channels it was asked for: a device
+// that came and has more of those the stream wants is opened to ask for them,
+// once, whatever it grants.
 inline uint32_t lossOf(uint32_t why, const Route& now,
                        const DeviceRequest& request,
                        const DeviceFormat& format) {
@@ -495,15 +576,38 @@ inline uint32_t lossOf(uint32_t why, const Route& now,
   const bool input = format.inputChannels > 0;
   const bool rate = hal::reopensForRate(request, format.sampleRate, now.rate);
   const bool outputs =
-      output && request.outputChannels == 0 &&
-      std::min(now.outputs, kDefaultChannels) != format.outputChannels;
+      output && openedChannels(request.outputChannels, now.outputs) !=
+                    format.outputChannels;
   const bool inputs =
-      input && request.inputChannels == 0 &&
-      std::min(now.inputs, kDefaultChannels) != format.inputChannels;
+      input && openedChannels(request.inputChannels, now.inputs) !=
+                   format.inputChannels;
   const bool moved = (input && format.inputId != now.input) ||
                      (output && format.outputId != now.output &&
                       why == AUD_IO_REASON_DEVICE_REMOVED);
-  return rate || outputs || inputs || moved ? why : AUD_IO_REASON_NONE;
+  const bool wider =
+      why == AUD_IO_REASON_DEVICE_ADDED &&
+      ((output && std::min(wantedChannels(request.outputChannels,
+                                          request.outputReach),
+                           now.mostOutputs) >
+                      std::max(format.outputChannels, kDefaultChannels)) ||
+       (input &&
+        std::min(wantedChannels(request.inputChannels, request.inputReach),
+                 now.mostInputs) >
+            std::max(format.inputChannels, kDefaultChannels)));
+  return rate || outputs || inputs || moved || wider ? why
+                                                     : AUD_IO_REASON_NONE;
+}
+
+// The channels to prefer for one direction of the session, whose route has
+// at most `maximum`: the most any open stream asked for (`asked`, 0 for the
+// route's), at least two. 0 leaves the session as it is: no stream needs
+// more than two, and none did before (`raised`).
+inline uint32_t preferredChannels(const std::vector<uint32_t>& asked,
+                                  uint32_t maximum, bool raised) {
+  uint32_t most = kDefaultChannels;
+  for (const uint32_t channels : asked) most = std::max(most, channels);
+  if (most <= kDefaultChannels && !raised) return 0;
+  return std::min(most, maximum);
 }
 
 // What the AVAudioSession is asked for.
@@ -648,7 +752,7 @@ struct EndpointState {
 // output (`output`) or its input, opened at the mix rate `opened`, an
 // AUD_IO_REASON_*, AUD_IO_REASON_NONE while it keeps running: the endpoint
 // is gone or disabled, its rate changed as hal::reopensForRate weighs it, or
-// the channels of a stream that follows the hardware changed, as on macOS.
+// it would open with other channels now, as on macOS.
 inline uint32_t lossOf(const EndpointState& now, bool output, double opened,
                        const DeviceRequest& request,
                        const DeviceFormat& format) {
@@ -659,8 +763,7 @@ inline uint32_t lossOf(const EndpointState& now, bool output, double opened,
   const uint32_t asked =
       output ? request.outputChannels : request.inputChannels;
   const uint32_t has = output ? format.outputChannels : format.inputChannels;
-  if (asked == 0 && now.channels > 0 &&
-      std::min(now.channels, kDefaultChannels) != has) {
+  if (now.channels > 0 && openedChannels(asked, now.channels) != has) {
     return AUD_IO_REASON_DEVICE_REMOVED;
   }
   return AUD_IO_REASON_NONE;

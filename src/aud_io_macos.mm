@@ -536,8 +536,8 @@ class MacBackend : public Backend {
   }
 
   std::unique_ptr<Device> open(const DeviceRequest& request,
-                               AudIoStream* stream,
-                               int32_t* result) override {
+                               AudIoStream* stream, int32_t* result,
+                               uint32_t* gone) override {
     const bool output = (request.direction & AUD_IO_OUTPUT) != 0;
     const bool input = (request.direction & AUD_IO_INPUT) != 0;
     if (input && permission() == AUD_IO_PERMISSION_DENIED) {
@@ -548,10 +548,15 @@ class MacBackend : public Backend {
         output ? resolve(request.outputId, true) : kAudioObjectUnknown;
     const AudioObjectID inputId =
         input ? resolve(request.inputId, false) : kAudioObjectUnknown;
-    if ((output && (outputId == kAudioObjectUnknown ||
-                    channelsOf(outputId, true) == 0)) ||
-        (input && (inputId == kAudioObjectUnknown ||
-                   channelsOf(inputId, false) == 0))) {
+    if (output && (outputId == kAudioObjectUnknown ||
+                   channelsOf(outputId, true) == 0)) {
+      *gone |= AUD_IO_OUTPUT;
+    }
+    if (input && (inputId == kAudioObjectUnknown ||
+                  channelsOf(inputId, false) == 0)) {
+      *gone |= AUD_IO_INPUT;
+    }
+    if (*gone != 0) {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
@@ -762,14 +767,10 @@ int32_t MacDevice::open(ma_context* context, AudioObjectID output,
   }
   config.playback.format = ma_format_f32;
   config.playback.channels =
-      request_.outputChannels > 0
-          ? request_.outputChannels
-          : std::min(channelsOf(output, true), kDefaultChannels);
+      askedChannels(request_.outputChannels, channelsOf(output, true));
   config.capture.format = ma_format_f32;
   config.capture.channels =
-      request_.inputChannels > 0
-          ? request_.inputChannels
-          : std::max(1u, std::min(channelsOf(input, false), kDefaultChannels));
+      askedChannels(request_.inputChannels, channelsOf(input, false));
   // The device's own rate unless the stream asks for one; miniaudio
   // converts then, it never changes the device's rate. The rates of both
   // devices tell later whether their own rate changed (hal::lossOf).

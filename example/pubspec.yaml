@@ -57,6 +57,8 @@ dev_dependencies:
       url: git@github.com:audaudio/aud_audio_core.git
       tag_pattern: "{{version}}"
     version: ^1.0.1
+  # The device test makes an aggregate device with it.
+  ffi: ^2.2.0
   # The "flutter_lints" package below contains a set of recommended lints to
   # encourage good coding practices. The lint set provided by the package is
   # activated in the `analysis_options.yaml` file located at the root of your
