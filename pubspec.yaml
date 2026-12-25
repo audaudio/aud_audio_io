@@ -36,7 +36,7 @@ dev_dependencies:
     git:
       url: git@github.com:audaudio/aud_audio_graph.git
       tag_pattern: "{{version}}"
-    version: ^1.0.1
+    version: ^1.1.0
   dna_audanika: ^0.1.0
   ffigen: ^23.0.0
   flutter_lints: ^6.0.0
