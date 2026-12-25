@@ -56,7 +56,7 @@ extern "C" {
 
 // The version of this API; it moves with every change of a struct or a
 // function below.
-#define AUD_IO_API_VERSION 3
+#define AUD_IO_API_VERSION 4
 
 // Capacities of the fixed strings and lists of the structs below.
 #define AUD_IO_MAX_ID 128
@@ -207,6 +207,10 @@ typedef struct AudIoStreamConfig {
   uint32_t flags;             // AUD_IO_STREAM_*
   AudRenderFunction render;   // [realtime] called with every block
   void* render_user;          // handed to render, e.g. an AudGraph
+  // The sample position of the first block, at least 0 (API 4): a stream
+  // that takes the place of another goes on with its clock. A caller of API
+  // 3 ends the struct before it and starts at 0.
+  int64_t start_position;
 } AudIoStreamConfig;
 
 // States of a stream.

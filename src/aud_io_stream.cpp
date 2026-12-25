@@ -180,6 +180,7 @@ struct Realtime {
   AudAudioBus outputBus{};
   AudAudioBus inputBus{};
   int64_t position = 0;    // the sample position of the next block
+  int64_t startPosition = 0;  // that of the first block
   int64_t nextHostNs = 0;  // where the next block starts in host time
   int64_t lastCallbackNs = 0;
   uint32_t lastCallbackFrames = 0;
@@ -442,7 +443,7 @@ void handleRestart(AudIoStream* stream, int64_t hostNs,
                    int64_t callbackNs) AUD_NONBLOCKING {
   Realtime& rt = stream->rt;
   rt.restarted = false;
-  if (rt.position > 0 || rt.nextHostNs != 0) {
+  if (rt.position > rt.startPosition || rt.nextHostNs != 0) {
     int64_t jump = 1;
     if (rt.nextHostNs != 0 && hostNs != 0) {
       const double gap = static_cast<double>(hostNs - rt.nextHostNs);
@@ -886,11 +887,21 @@ void drainRealtime(AudIoStream* stream, std::vector<Pending>& out) {
   while (stream->realtimeQueue.pop(pending)) out.push_back(pending);
 }
 
+// The struct of a caller of API 3 ends before the start position.
+int64_t startPosition(const AudIoStreamConfig* config) {
+  return config->struct_size < sizeof(AudIoStreamConfig)
+             ? 0
+             : config->start_position;
+}
+
 bool validConfig(const AudIoStreamConfig* config) {
-  if (config == nullptr || config->struct_size < sizeof(AudIoStreamConfig) ||
-      config->render == nullptr) {
+  if (config == nullptr) return false;
+  // The struct of API 3 or a whole one, nothing between them.
+  if (config->struct_size < sizeof(AudIoStreamConfig) &&
+      config->struct_size != offsetof(AudIoStreamConfig, start_position)) {
     return false;
   }
+  if (config->render == nullptr || startPosition(config) < 0) return false;
   if (config->direction != AUD_IO_OUTPUT && config->direction != AUD_IO_INPUT &&
       config->direction != AUD_IO_DUPLEX) {
     return false;
@@ -1133,12 +1144,15 @@ AUD_EXPORT AudIoStream* aud_io_stream_open(AudIoSession* session,
   stream->rt.render = config->render;
   stream->rt.user = config->render_user;
   stream->rt.maxFrames = request.maxFrames;
+  stream->rt.position = aud_io::startPosition(config);
+  stream->rt.startPosition = stream->rt.position;
   {
     std::lock_guard<std::mutex> control(stream->control);
     const int32_t opened = aud_io::openDevice(stream, false, nullptr);
     if (opened < 0) {
       outcome = opened;
       delete stream;
+      session->backend->streamClosed();
       return nullptr;
     }
   }
@@ -1184,6 +1198,7 @@ AUD_EXPORT void aud_io_stream_close(AudIoStream* stream) {
     session->queue.insert(session->queue.end(), taken.begin(), taken.end());
   }
   delete stream;
+  session->backend->streamClosed();
 }
 
 AUD_EXPORT int32_t aud_io_stream_start(AudIoStream* stream) {

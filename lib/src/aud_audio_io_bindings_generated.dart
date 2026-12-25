@@ -271,7 +271,7 @@ external int aud_io_thru_render(
   ffi.Pointer<core.AudRenderRequest> request,
 );
 
-const int AUD_IO_API_VERSION = 3;
+const int AUD_IO_API_VERSION = 4;
 
 const int AUD_IO_BACKEND_NULL = 1;
 
@@ -910,6 +910,12 @@ final class AudIoStreamConfig extends ffi.Struct {
   /// handed to render, e.g. an AudGraph
   external ffi.Pointer<ffi.Void> render_user;
 
+  /// The sample position of the first block, at least 0 (API 4): a stream
+  /// that takes the place of another goes on with its clock. A caller of API
+  /// 3 ends the struct before it and starts at 0.
+  @ffi.Int64()
+  external int start_position;
+
   static ffi.Pointer<AudIoStreamConfig> $allocate(
     ffi.Allocator $allocator, {
     required int struct_size,
@@ -925,6 +931,7 @@ final class AudIoStreamConfig extends ffi.Struct {
     required int flags,
     required core.AudRenderFunction render,
     required ffi.Pointer<ffi.Void> render_user,
+    required int start_position,
   }) => $allocator<AudIoStreamConfig>()
     ..ref.struct_size = struct_size
     ..ref.direction = direction
@@ -938,7 +945,8 @@ final class AudIoStreamConfig extends ffi.Struct {
     ..ref.performance_mode = performance_mode
     ..ref.flags = flags
     ..ref.render = render
-    ..ref.render_user = render_user;
+    ..ref.render_user = render_user
+    ..ref.start_position = start_position;
 }
 
 /// What a stream got. Changes with every notification that names a new

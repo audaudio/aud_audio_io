@@ -664,6 +664,42 @@ AUD_TEST(the_counters_report_the_placement_and_read_for_api_2) {
 // ############################################################################
 // Lifecycle
 
+// A stream that takes the place of another goes on with its clock.
+AUD_TEST(the_clock_starts_at_the_position_asked_for) {
+  AudIoSession* session = makeSession();
+  Recorder recorder;
+  AudIoStreamConfig config = makeConfig(recordRender, &recorder);
+  config.start_position = 96000;
+  AudIoStream* stream = open(session, config);
+  aud_io_stream_start(stream);
+  const int64_t t0 = now();
+  process(stream, 64, t0);
+  AUD_CHECK(recorder.times[0].sample_position == 96000);
+  // From there on it runs as every other: contiguous, and by the host clock
+  // across a stop.
+  process(stream, 64, t0 + framesToNs(64));
+  AUD_CHECK(recorder.times[1].sample_position == 96064);
+  aud_io_stream_stop(stream);
+  aud_io_stream_start(stream);
+  process(stream, 64, t0 + 1'000'000'000);
+  AUD_CHECK(recorder.times[2].sample_position == 96000 + 48000);
+  aud_io_stream_close(stream);
+  // A caller of API 3 knows no start position: it is not read.
+  config.struct_size = offsetof(AudIoStreamConfig, start_position);
+  AudIoStream* old = open(session, config);
+  aud_io_stream_start(old);
+  process(old, 64, now());
+  AUD_CHECK(recorder.times[3].sample_position == 0);
+  aud_io_stream_close(old);
+  // Before 0 there is no time.
+  config.struct_size = sizeof(AudIoStreamConfig);
+  config.start_position = -1;
+  int32_t result = AUD_OK;
+  AUD_CHECK(aud_io_stream_open(session, &config, &result) == nullptr);
+  AUD_CHECK(result == AUD_ERROR_INVALID_ARGUMENT);
+  aud_io_session_destroy(session);
+}
+
 AUD_TEST(start_and_stop_follow_the_state) {
   AudIoSession* session = makeSession();
   Inbox inbox(session);

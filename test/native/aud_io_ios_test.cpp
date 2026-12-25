@@ -6,7 +6,7 @@
 
 // The native tests of the iOS backend, aud_io_ios.mm: what it decides
 // about the routes of the AVAudioSession - why a route changed and when a
-// device reopens -, which lives in ios:: of aud_io_internal.hpp, so that it
+// device reopens - and about its category and mode, which lives in ios:: of aud_io_internal.hpp, so that it
 // runs without the session on every platform.
 
 #include <cstdint>
@@ -141,6 +141,41 @@ AUD_TEST(ios_a_stream_that_follows_the_hardware_reopens_for_a_new_format) {
   for (const ios::Route& route : {rate, mono, stereoMic}) {
     AUD_CHECK(ios::lossOf(why, route, follows, format) == why);
     AUD_CHECK(ios::lossOf(why, route, fixed, format) == AUD_IO_REASON_NONE);
+  }
+}
+
+// ############################################################################
+// The session
+
+// The category and the mode follow the open input.
+AUD_TEST(ios_the_session_records_and_measures_only_with_an_open_input) {
+  struct Case {
+    uint32_t directions;
+    bool inputOpen;
+    uint32_t flags;
+    bool record;
+    bool measurement;
+  };
+  const uint32_t measure = AUD_IO_SESSION_MEASUREMENT;
+  const std::vector<Case> cases = {
+      // An app that plays keeps playback and the default mode.
+      {AUD_IO_OUTPUT, false, 0, false, false},
+      {AUD_IO_OUTPUT, false, measure, false, false},
+      // An input opens beside the output.
+      {AUD_IO_OUTPUT, true, 0, true, false},
+      {AUD_IO_OUTPUT, true, measure, true, true},
+      {AUD_IO_OUTPUT, true, measure | AUD_IO_SESSION_MIX_WITH_OTHERS, true,
+       true},
+      // A session made for an input keeps its category; only the mode changes.
+      {AUD_IO_DUPLEX, false, measure, true, false},
+      {AUD_IO_DUPLEX, true, measure, true, true},
+      {AUD_IO_INPUT, false, 0, true, false},
+  };
+  for (const Case& c : cases) {
+    const ios::Session session =
+        ios::sessionOf(c.directions, c.inputOpen, c.flags);
+    AUD_CHECK(session.record == c.record);
+    AUD_CHECK(session.measurement == c.measurement);
   }
 }
 

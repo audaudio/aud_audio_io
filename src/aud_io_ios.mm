@@ -16,8 +16,8 @@
 // in S15 if the measured error exceeds 1 ms). The block of the callback,
 // not the session's IO buffer: the simulator calls back with 512 frames
 // while it reports a buffer of 256. What the backend decides on a route
-// change - why it changed and when a device reopens - lives in ios:: of
-// aud_io_internal.hpp, where the native tests reach it. Objective-C++ with
+// change - why it changed and when a device reopens - and which category and
+// mode the session gets lives in ios:: of aud_io_internal.hpp, where the native tests reach it. Objective-C++ with
 // ARC.
 
 #include <TargetConditionals.h>
@@ -275,7 +275,7 @@ class IosBackend : public Backend {
       return false;
     }
     contextReady_ = true;
-    configure((config_.directions & AUD_IO_INPUT) != 0);
+    configure(false);
     observe();
     return true;
   }
@@ -380,12 +380,10 @@ class IosBackend : public Backend {
       *result = AUD_IO_ERROR_NO_DEVICE;
       return nullptr;
     }
-    if (input) {
-      configure(true);
-      if (!request.inputId.empty() && !preferInput(request.inputId)) {
-        *result = AUD_IO_ERROR_NO_DEVICE;
-        return nullptr;
-      }
+    configure(input || inputOpen());
+    if (input && !request.inputId.empty() && !preferInput(request.inputId)) {
+      *result = AUD_IO_ERROR_NO_DEVICE;
+      return nullptr;
     }
     // The hardware's rate and channels are known once the session is
     // active; a stream that starts later activates it again.
@@ -398,6 +396,10 @@ class IosBackend : public Backend {
     return device;
   }
 
+  // [control] Once no input is open the session plays again as it did before
+  // one was. Not when a device closes: a recovery opens the next at once.
+  void streamClosed() override { configure(inputOpen()); }
+
   // [control] A device closes.
   void remove(IosDevice* device) {
     std::lock_guard<std::mutex> lock(mutex_);
@@ -406,18 +408,28 @@ class IosBackend : public Backend {
   }
 
  private:
-  // [control] Sets the category, its options and the mode; an input asks
-  // for play-and-record.
+  // Whether a device with an input is open.
+  bool inputOpen() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::any_of(
+        devices_.begin(), devices_.end(), [](const IosDevice* device) {
+          return (device->request().direction & AUD_IO_INPUT) != 0;
+        });
+  }
+
+  // [control] Sets the category, its options and the mode, as
+  // ios::sessionOf decides them for an input that is open or opens.
   void configure(bool input) {
     @autoreleasepool {
-      if (input) usesInput_ = true;
+      const ios::Session wanted =
+          ios::sessionOf(config_.directions, input, config_.flags);
       AVAudioSession* session = [AVAudioSession sharedInstance];
       AVAudioSessionCategoryOptions options = 0;
       if ((config_.flags & AUD_IO_SESSION_MIX_WITH_OTHERS) != 0) {
         options |= AVAudioSessionCategoryOptionMixWithOthers;
       }
       AVAudioSessionCategory category = AVAudioSessionCategoryPlayback;
-      if (usesInput_) {
+      if (wanted.record) {
         category = AVAudioSessionCategoryPlayAndRecord;
         options |= AVAudioSessionCategoryOptionDefaultToSpeaker |
                    AVAudioSessionCategoryOptionAllowBluetoothA2DP;
@@ -428,7 +440,7 @@ class IosBackend : public Backend {
 #pragma clang diagnostic pop
         }
       }
-      AVAudioSessionMode mode = (config_.flags & AUD_IO_SESSION_MEASUREMENT) != 0
+      AVAudioSessionMode mode = wanted.measurement
                                     ? AVAudioSessionModeMeasurement
                                     : AVAudioSessionModeDefault;
       if (![session.category isEqualToString:category] ||
@@ -550,7 +562,7 @@ class IosBackend : public Backend {
     // Every audio object of the app is gone: configure the session again
     // and open every device anew. Through the devices, so that the reset
     // and a route change that tell of one device reopen it once.
-    configure(usesInput_);
+    configure(inputOpen());
     std::lock_guard<std::mutex> lock(mutex_);
     for (IosDevice* device : devices_) {
       device->lost(AUD_IO_REASON_MEDIA_SERVICES_RESET);
@@ -569,7 +581,6 @@ class IosBackend : public Backend {
   AudIoSessionConfig config_;
   ma_context context_{};
   bool contextReady_ = false;
-  bool usesInput_ = false;
   std::atomic<bool> interrupted_{false};
   std::shared_ptr<Guard> guard_;
   std::vector<id> observers_;

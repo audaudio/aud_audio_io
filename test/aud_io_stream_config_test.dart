@@ -15,6 +15,7 @@ void main() {
       expect(config.sampleRate, 0);
       expect(config.performanceMode, AudIoPerformanceMode.lowLatency);
       expect(config.followFormat, isFalse);
+      expect(config.startPosition, 0);
     });
   });
 }

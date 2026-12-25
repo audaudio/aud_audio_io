@@ -29,6 +29,7 @@ class AudIoStreamConfig {
   /// - [followFormat] the render function follows a new rate or channel
   ///   count on its own, as those of this package do: the stream does not
   ///   hold it after a format change
+  /// - [startPosition] the sample position of the first block
   const AudIoStreamConfig({
     this.direction = AudIoDirection.output,
     this.outputDeviceId,
@@ -42,7 +43,8 @@ class AudIoStreamConfig {
     this.exclusive = true,
     this.latencyTuner = true,
     this.followFormat = false,
-  });
+    this.startPosition = 0,
+  }) : assert(startPosition >= 0, 'the clock starts at 0 or later');
 
   // ...........................................................................
   /// Output, input or duplex.
@@ -80,6 +82,10 @@ class AudIoStreamConfig {
 
   /// The render function follows a new format on its own; no acknowledge.
   final bool followFormat;
+
+  /// The sample position of the first block: a stream that takes the place
+  /// of another goes on with its clock.
+  final int startPosition;
 
   // ...........................................................................
 }
