@@ -5,9 +5,9 @@
 ### Changed
 
 - Let the iOS session follow the open input
+- Name the start position in the index
 
-Category and measurement mode return to playback once no input is open
-A stream starts its clock at a given position, startPosition (API 4)
+index.jsonc names startPosition and the iOS session
 
 ## 1.0.1 - 2026-12-25
 

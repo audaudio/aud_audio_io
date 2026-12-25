@@ -9,7 +9,7 @@
   "summary": "Audio device IO of the Audanika Audio Engine: session, devices, hot-plug, output/input/duplex streams calling an AudRenderFunction with AudStreamTime; recovery from disconnects, route/rate changes, interruptions; Oboe on Android, miniaudio + AVAudioSession on iOS, miniaudio on the Core Audio HAL on macOS and on WASAPI shared mode with IAudioClient3 periods on Windows (S3b, io-004, io-005), null device on Linux until its part of S3b.",
   "domain": [
     "Audio device IO of the Audanika Audio Engine",
-    "Stream timing (time-001), lifecycle per platform (lifecycle-001)",
+    "Stream timing (time-001), a stream starts its clock at a given position; lifecycle per platform (lifecycle-001), the iOS session follows the open input",
     "Null device with injected faults; latency probe",
     "The audio thread on the fast cores of Android (io-003): a performance hint session from Android 12, below it an affinity to the cores above the slowest clock, reported in the counters as an AudIoPlacement"
   ],
