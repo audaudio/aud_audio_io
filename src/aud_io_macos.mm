@@ -308,6 +308,22 @@ class MacDevice : public Device {
     return xruns_.load(std::memory_order_relaxed);
   }
 
+  void* workgroup() const override {
+    // The IO thread belongs to the output of a duplex device.
+    const AudioObjectID device =
+        output_ != kAudioObjectUnknown ? output_ : input_;
+    void* group = nullptr;
+    UInt32 size = sizeof(group);
+    const AudioObjectPropertyAddress address{
+        kAudioDevicePropertyIOThreadOSWorkgroup,
+        kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    if (AudioObjectGetPropertyData(device, &address, 0, nullptr, &size,
+                                   &group) != noErr) {
+      return nullptr;
+    }
+    return group;
+  }
+
   AudIoStream* stream() const { return stream_; }
   const DeviceRequest& request() const { return request_; }
   AudioObjectID output() const { return output_; }

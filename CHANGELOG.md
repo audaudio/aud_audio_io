@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0 - 2026-12-26
+
+### Changed
+
+- Name the workgroup of the audio thread
+- Say when the workgroup of a stream changes
+
 ## 1.2.0 - 2026-12-25
 
 ### Changed

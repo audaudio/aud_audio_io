@@ -153,6 +153,26 @@ class AudIoStreamFfi implements AudIoStream {
     }
   }
 
+  /// The workgroup of the audio thread, an `os_workgroup_t`, on iOS and
+  /// macOS; [nullptr] elsewhere, on the null device and while the stream has no
+  /// device. A thread that renders for a block of the stream joins it, so that
+  /// the system runs it by the deadline of the device. [use] retains it if it
+  /// keeps it.
+  ///
+  /// It holds until the stream opens a device anew, also when the [format]
+  /// stays: after a loss, after [setDevices], on iOS also after a new map. Ask
+  /// again after every [AudIoNotificationType.started], which a stream that
+  /// runs reports each time, and after [AudIoNotificationType.routeChanged].
+  T withWorkgroup<T>(T Function(Pointer<Void> workgroup) use) {
+    _checkOpen();
+    final workgroup = bindings.aud_io_stream_workgroup(_pointer);
+    try {
+      return use(workgroup);
+    } finally {
+      bindings.aud_io_workgroup_release(workgroup);
+    }
+  }
+
   /// The counters since the stream opened or since [resetCounters].
   @override
   AudIoCounters get counters {

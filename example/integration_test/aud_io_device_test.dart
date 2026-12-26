@@ -42,6 +42,16 @@ void main() {
     print('backend ${session.backendName}: $devices');
   });
 
+  testWidgets('names the workgroup of its audio thread', (tester) async {
+    final stream = session.open(
+      const AudIoStreamConfig(),
+      render: AudIoStreamFfi.sineRender,
+    );
+    final address = stream.withWorkgroup((workgroup) => workgroup.address);
+    expect(address, Platform.isIOS || Platform.isMacOS ? isNot(0) : 0);
+    stream.close();
+  });
+
   testWidgets('plays an output stream with stream times', (tester) async {
     final stream = session.open(
       const AudIoStreamConfig(),
@@ -114,15 +124,16 @@ void main() {
     );
 
     // Plays silence: no route leads from the sine to a channel.
-    AudIoStream openSilent({String? device, int channels = 2}) => session.open(
-      AudIoStreamConfig(
-        outputDeviceId: device,
-        outputBuses: [channels],
-        outputMap: const AudChannelMap([]),
-        followFormat: true,
-      ),
-      render: AudIoStreamFfi.sineRender,
-    );
+    AudIoStreamFfi openSilent({String? device, int channels = 2}) =>
+        session.open(
+          AudIoStreamConfig(
+            outputDeviceId: device,
+            outputBuses: [channels],
+            outputMap: const AudChannelMap([]),
+            followFormat: true,
+          ),
+          render: AudIoStreamFfi.sineRender,
+        );
 
     // Waits until [stream] plays on [device] and compares it with the HAL.
     Future<void> expectOn(
@@ -179,11 +190,27 @@ void main() {
       final aggregate = await aggregateOf([first]);
       final stream = openSilent(device: first)..start();
       await expectOn(stream, first, 2, 'opened');
+      int workgroup() => stream.withWorkgroup((group) => group.address);
+      final ofFirst = workgroup();
+      expect(ofFirst, isNot(0));
+      final told = <AudIoNotificationType>[];
+      final listening = stream.notifications.listen((n) => told.add(n.type));
+      addTearDown(listening.cancel);
       for (final device in [...outputs.skip(1), aggregate.uid]) {
+        final sameFormat = halSampleRateOf(device) == stream.format.sampleRate;
+        told.clear();
         stream.setDevices(output: device);
         await expectOn(stream, device, 2, 'chosen');
+        // Another device, another workgroup, whatever the format does; the
+        // start tells of it in either case.
+        expect(workgroup(), isNot(ofFirst));
+        expect(told, contains(AudIoNotificationType.started));
+        expect(told.contains(AudIoNotificationType.formatChanged), !sameFormat);
+        // ignore: avoid_print
+        print('told: ${told.map((t) => t.name).join(', ')}');
         stream.setDevices(output: first);
         await expectOn(stream, first, 2, 'back');
+        expect(workgroup(), ofFirst);
       }
       expect(stream.format.outputFellBack, isFalse);
     }, skip: !Platform.isMacOS);

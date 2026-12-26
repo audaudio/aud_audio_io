@@ -171,6 +171,21 @@ class IosDevice : public Device {
 
   const DeviceFormat& format() const override { return format_; }
 
+  void* workgroup() const override {
+    // The unit that calls back: the output one of a duplex device.
+    auto* unit = static_cast<AudioUnit>(format_.outputChannels > 0
+                                            ? device_.coreaudio.audioUnitPlayback
+                                            : device_.coreaudio.audioUnitCapture);
+    void* group = nullptr;
+    UInt32 size = sizeof(group);
+    if (AudioUnitGetProperty(unit, kAudioOutputUnitProperty_OSWorkgroup,
+                             kAudioUnitScope_Global, 0, &group,
+                             &size) != noErr) {
+      return nullptr;
+    }
+    return group;
+  }
+
   AudIoStream* stream() const { return stream_; }
   const DeviceRequest& request() const { return request_; }
 

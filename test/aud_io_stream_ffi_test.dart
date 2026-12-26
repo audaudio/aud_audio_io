@@ -50,6 +50,19 @@ void main() {
     double peak(Float32List samples) =>
         samples.fold(0, (a, b) => max(a, b.abs()));
 
+    test('withWorkgroup() has none for the null device', () {
+      final stream = session.open(
+        const AudIoStreamConfig(),
+        render: AudIoStreamFfi.sineRender,
+      );
+      expect(stream.withWorkgroup((workgroup) => workgroup), nullptr);
+      stream.close();
+      expect(
+        () => stream.withWorkgroup((_) => 0),
+        throwsA(isA<AudIoException>()),
+      );
+    });
+
     test('open() gets a format and runs the sine', () async {
       final stream = session.open(
         const AudIoStreamConfig(maxFrames: 128),
