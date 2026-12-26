@@ -28,8 +28,9 @@ found in the LICENSE file in the root of this package.
   back with `aud_io_workgroup_release`.
 - `AudIoStreamFfi.withWorkgroup` does both around a function, so nothing is left to
   release in Dart.
-- A new device has another workgroup, so an app reads it again after
-  `formatChanged`.
+- A new device has another workgroup, also when the format stays and the stream
+  only reports `recovered`. An app reads it again after every `started`, which
+  follows in either case, and after `routeChanged`.
 - The version of the API is 6.
 
 ## Result

@@ -539,7 +539,11 @@ AUD_EXPORT int32_t aud_io_stream_format(AudIoStream* stream,
 // os_workgroup_t, on iOS and macOS; NULL elsewhere, on the null device and
 // while the stream has no device. Threads that render for a block join it, so
 // that the system runs them by the deadline of the device. It holds until the
-// next format generation and is retained: the caller gives it back with
+// stream opens a device anew, also when the format stays: after a loss, after
+// aud_io_stream_set_devices, on iOS also after aud_io_stream_set_map. A stream
+// that runs reports AUD_IO_NOTIFY_STARTED each time; ask again then, and after
+// AUD_IO_NOTIFY_ROUTE_CHANGED, as iOS does not say whether the workgroup stays
+// with the route. It is retained: the caller gives it back with
 // aud_io_workgroup_release() (API 6).
 AUD_EXPORT void* aud_io_stream_workgroup(AudIoStream* stream);
 

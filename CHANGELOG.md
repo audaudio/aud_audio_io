@@ -5,9 +5,10 @@
 ### Changed
 
 - Name the workgroup of the audio thread
+- Say when the workgroup of a stream changes
 
-Read it from the device on macOS and from the output unit on iOS
-Give none on other platforms and on the null device
+It changes with every opened device, also when the format stays
+Test that a device opened anew is told by started, and has another workgroup
 
 ## 1.2.0 - 2026-12-25
 

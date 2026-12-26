@@ -884,6 +884,31 @@ AUD_TEST(a_late_loss_of_a_replaced_device_keeps_the_new_one) {
   aud_io_session_destroy(session);
 }
 
+AUD_TEST(a_device_opened_anew_starts_again_with_the_same_format) {
+  AudIoSession* session = makeSession();
+  Inbox inbox(session);
+  Recorder recorder;
+  AudIoStream* stream = open(session, makeConfig(recordRender, &recorder));
+  AUD_CHECK(aud_io_stream_start(stream) == AUD_OK);
+  const int64_t t0 = now();
+  process(stream, 256, t0);
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_STARTED, 1));
+  // Chosen, and lost: the format stays, so only the start tells of both.
+  AUD_CHECK(aud_io_stream_set_devices(stream, nullptr, nullptr, nullptr, 0,
+                                      nullptr, 0) == AUD_OK);
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_RECOVERED, 1));
+  AUD_CHECK(waitState(stream, AUD_IO_STATE_RUNNING));
+  process(stream, 256, t0 + 1'000'000'000);
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_STARTED, 2));
+  AUD_CHECK(aud_io_null_inject(session, AUD_IO_FAULT_DISCONNECT, 0) == AUD_OK);
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_RECOVERED, 2));
+  AUD_CHECK(waitState(stream, AUD_IO_STATE_RUNNING));
+  process(stream, 256, t0 + 2'000'000'000);
+  AUD_CHECK(inbox.waitCount(AUD_IO_NOTIFY_STARTED, 3));
+  AUD_CHECK(inbox.count(AUD_IO_NOTIFY_FORMAT_CHANGED) == 0);
+  aud_io_session_destroy(session);
+}
+
 AUD_TEST(a_fixed_rate_survives_a_rate_change) {
   AudIoSession* session = makeSession();
   Inbox inbox(session);

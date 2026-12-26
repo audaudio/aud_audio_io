@@ -106,10 +106,20 @@ stream.start();
 ```
 
 A renderer with threads of its own lets them join the workgroup of the device on
-iOS and macOS, again after every `formatChanged`:
+iOS and macOS. Another device has another one, also when the format stays, so ask
+again after every `started` and `routeChanged`:
 
 ```dart
-stream.withWorkgroup((workgroup) => joinWith(workgroup)); // your native code
+stream.notifications
+    .where(
+      (n) =>
+          n.type == AudIoNotificationType.started ||
+          n.type == AudIoNotificationType.routeChanged,
+    )
+    .listen(
+      // your native code
+      (_) => stream.withWorkgroup((workgroup) => joinWith(workgroup)),
+    );
 ```
 
 A stream plays on a chosen device, and a map leads the channels of its buses to
