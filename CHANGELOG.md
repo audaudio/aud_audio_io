@@ -1,14 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.3.0 - 2026-12-26
 
 ### Changed
 
 - Name the workgroup of the audio thread
 - Say when the workgroup of a stream changes
-
-It changes with every opened device, also when the format stays
-Test that a device opened anew is told by started, and has another workgroup
 
 ## 1.2.0 - 2026-12-25
 
@@ -68,7 +65,6 @@ Test that a device opened anew is told by started, and has another workgroup
 
 - Keep test within the test_api that flutter_test pins
 
-
 ## 0.5.0 - 2026-10-28
 
 ### Changed
@@ -94,7 +90,6 @@ Test that a device opened anew is told by started, and has another workgroup
 - Upgrade the dependencies published since the first pass
 
 - Lift the lock file to the newest resolvable versions
-
 
 ## 0.4.0 - 2026-10-24
 
@@ -160,7 +155,6 @@ Test that a device opened anew is told by started, and has another workgroup
 
 - Native tests: two losses of one device disconnect once, a late loss of a replaced device keeps the new one, the new device's own loss still recovers
 
-
 ## 0.3.4 - 2026-10-15
 
 ### Added
@@ -191,7 +185,6 @@ Test that a device opened anew is told by started, and has another workgroup
 
 - The placements are documented as the code sets them; the README names AudIoPlacement
 
-
 ## 0.3.3 - 2026-10-14
 
 ### Added
@@ -212,7 +205,6 @@ Test that a device opened anew is told by started, and has another workgroup
 - Add review fixes of ticket 26
 
 - Remove the blank lines between the entries under Unreleased in CHANGELOG.md
-
 
 ## 0.3.1 - 2026-10-12
 
